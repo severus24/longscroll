@@ -1,4 +1,5 @@
 import MarkdownIt from "markdown-it";
+import taskLists from "markdown-it-task-lists";
 import DOMPurify from "dompurify";
 import { toJpeg, toPng } from "html-to-image";
 import {
@@ -40,6 +41,7 @@ const md = new MarkdownIt({
   breaks: false,
   typographer: false
 });
+md.use(taskLists, { enabled: false, label: true });
 
 const STORAGE_KEY = "longshot-workspace-v1";
 const SAMPLE_VERSION = 2;
@@ -577,7 +579,7 @@ function renderContent() {
   const raw = md.render(state.markdown);
   const clean = DOMPurify.sanitize(raw, {
     USE_PROFILES: { html: true },
-    ADD_ATTR: ["target", "rel"]
+    ADD_ATTR: ["target", "rel", "checked", "disabled"]
   });
 
   previewContent.innerHTML = clean || '<p class="empty-preview">开始输入 Markdown</p>';
@@ -933,7 +935,7 @@ async function exportInBrowser() {
   const exportPage = document.createElement("div");
   const content = DOMPurify.sanitize(md.render(state.markdown), {
     USE_PROFILES: { html: true },
-    ADD_ATTR: ["target", "rel"]
+    ADD_ATTR: ["target", "rel", "checked", "disabled"]
   });
 
   exportPage.className = `article client-export-page theme-${state.theme}`;

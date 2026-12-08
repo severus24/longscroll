@@ -171,13 +171,56 @@
   border-radius: 8px;
 }
 
-.article-content input[type="checkbox"],
-.article input[type="checkbox"] {
-  width: 1em;
-  height: 1em;
-  margin: 0 0.45em 0 0;
-  accent-color: var(--accent);
-  vertical-align: -0.08em;
+.article-content ul.contains-task-list,
+.article ul.contains-task-list {
+  padding-left: 0;
+  list-style: none;
+}
+
+.article-content li.task-list-item,
+.article li.task-list-item {
+  margin-bottom: 10px;
+  padding-left: 0;
+  list-style: none;
+}
+
+.article-content li.task-list-item > label,
+.article li.task-list-item > label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: default;
+}
+
+.article-content .task-list-item-checkbox,
+.article .task-list-item-checkbox {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  margin: 0.18em 0 0;
+  appearance: none;
+  vertical-align: top;
+  background-color: transparent;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 12px 12px;
+  border: 1.5px solid var(--muted);
+  border-radius: 4px;
+  opacity: 1;
+}
+
+.article-content .task-list-item-checkbox:checked,
+.article .task-list-item-checkbox:checked {
+  background-color: var(--accent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 6.5 4.7 9 10 3.5' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  border-color: var(--accent);
+}
+
+.article-content .task-list-item-checkbox:disabled,
+.article .task-list-item-checkbox:disabled {
+  cursor: default;
+  opacity: 1;
 }
 
 .article-content .empty-preview,

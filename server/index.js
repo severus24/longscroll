@@ -1,5 +1,6 @@
 import express from "express";
 import MarkdownIt from "markdown-it";
+import taskLists from "markdown-it-task-lists";
 import sanitizeHtml from "sanitize-html";
 import { chromium } from "playwright";
 import sharp from "sharp";
@@ -22,6 +23,7 @@ const md = new MarkdownIt({
   breaks: false,
   typographer: false
 });
+md.use(taskLists, { enabled: false, label: true });
 
 const allowedTags = sanitizeHtml.defaults.allowedTags.concat([
   "img",
@@ -32,7 +34,8 @@ const allowedTags = sanitizeHtml.defaults.allowedTags.concat([
   "hr",
   "del",
   "details",
-  "summary"
+  "summary",
+  "input"
 ]);
 
 const allowedAttributes = {
@@ -40,6 +43,10 @@ const allowedAttributes = {
   a: ["href", "name", "target", "rel"],
   img: ["src", "alt", "title", "width", "height"],
   code: ["class"],
+  input: ["type", "checked", "disabled", "class"],
+  ul: ["class"],
+  li: ["class"],
+  label: ["class", "for"],
   th: ["colspan", "rowspan", "align"],
   td: ["colspan", "rowspan", "align"]
 };

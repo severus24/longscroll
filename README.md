@@ -19,6 +19,7 @@
 - 可拖拽调整左右分栏，自动记住最近宽度
 - 导入 `.md`、`.markdown`、`.txt` 文件
 - 支持本地图片上传、粘贴和拖放
+- 支持 GFM 任务列表与复选框
 - 四套阅读主题
 - 字号、行高和段距调整
 - iPhone 16 Pro Max 模拟：`440 × 956` 视口，输出宽度 `1200 px`
@@ -98,6 +99,7 @@ The desktop layout places the live reading preview on the left and the Markdown 
 - Resizable split view with saved width
 - Import `.md`, `.markdown`, and `.txt` files
 - Upload, paste, and drag local images
+- GFM task lists and checkboxes
 - Four reading themes
 - Adjustable font size, line height, and paragraph spacing
 - iPhone 16 Pro Max simulation with a `440 × 956` viewport and `1200 px` output
