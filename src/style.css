@@ -753,18 +753,27 @@ body.is-resizing * {
   --quote: #e9f0fc;
 }
 
-.client-export-page {
+.client-export-viewport {
   position: fixed;
   top: 0;
   left: 0;
   z-index: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.client-export-page {
+  position: absolute;
+  top: 0;
+  left: 0;
   width: 402px;
   min-height: 0;
   padding: 32px 20px 64px;
   color: var(--fg);
   background: var(--bg);
-  opacity: 0;
   pointer-events: none;
+  transform-origin: top left;
 }
 
 .preview-caption {

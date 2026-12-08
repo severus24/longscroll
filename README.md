@@ -67,6 +67,7 @@ npm run deploy
 该命令会把静态站点发布到 `gh-pages` 分支。
 
 GitHub Pages 无法运行 Node/Playwright 导出服务，因此线上版本会自动使用浏览器端高清长图导出。
+超长文章会按段渲染并流式合成为单个 PNG，避免浏览器画布高度限制；超长 JPEG 会自动回退为 PNG。
 
 ### 项目结构
 
@@ -145,6 +146,7 @@ npm run deploy
 This publishes the static site to the `gh-pages` branch.
 
 GitHub Pages cannot run the Node/Playwright export service. The hosted version automatically uses the browser-side high-resolution image exporter instead.
+Very long articles are rendered in chunks and streamed into one PNG, avoiding browser canvas height limits. Oversized JPEG exports automatically fall back to PNG.
 
 ---
 

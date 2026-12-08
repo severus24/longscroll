@@ -219,6 +219,24 @@ app.post("/api/export", async (request, response) => {
         document.body.scrollHeight
       )
     );
+    const extension = format === "jpg" ? "jpg" : "png";
+    const capturedWidth = width * deviceScaleFactor;
+    let targetWidth = isDevice ? 1200 : layoutWidth;
+    const uncappedOutputHeight = Math.round(
+      totalHeight * deviceScaleFactor * (targetWidth / capturedWidth)
+    );
+
+    // libjpeg cannot encode a single image taller than 65,535 pixels.
+    if (extension === "jpg" && uncappedOutputHeight > 65_000) {
+      targetWidth = Math.max(
+        1,
+        Math.floor(targetWidth * (65_000 / uncappedOutputHeight))
+      );
+    }
+
+    const outputHeight = Math.round(
+      totalHeight * deviceScaleFactor * (targetWidth / capturedWidth)
+    );
     const chunks = [];
     const maxScroll = Math.max(0, totalHeight - viewportHeight);
 
@@ -243,19 +261,29 @@ app.post("/api/export", async (request, response) => {
         })
         .png()
         .toBuffer();
+      const chunkHeight = Math.max(
+        1,
+        Math.round(remaining * deviceScaleFactor * (targetWidth / capturedWidth))
+      );
+      const resized = targetWidth === capturedWidth
+        ? cropped
+        : await sharp(cropped)
+          .resize({ width: targetWidth, height: chunkHeight, fit: "fill" })
+          .png()
+          .toBuffer();
 
       chunks.push({
-        input: cropped,
+        input: resized,
         left: 0,
-        top: offset * deviceScaleFactor
+        top: Math.round(offset * deviceScaleFactor * (targetWidth / capturedWidth))
       });
     }
 
     const palette = palettes[theme] || palettes.dark;
     const pngBuffer = await sharp({
       create: {
-        width: width * deviceScaleFactor,
-        height: totalHeight * deviceScaleFactor,
+        width: targetWidth,
+        height: outputHeight,
         channels: 4,
         background: palette.bg
       }
@@ -263,22 +291,13 @@ app.post("/api/export", async (request, response) => {
       .composite(chunks)
       .png()
       .toBuffer();
-    const capturedWidth = width * deviceScaleFactor;
-    const targetWidth = isDevice ? 1200 : layoutWidth;
-    const scaledPngBuffer = targetWidth === capturedWidth
-      ? pngBuffer
-      : await sharp(pngBuffer).resize({ width: targetWidth }).png().toBuffer();
-    const outputHeight = Math.round(
-      totalHeight * deviceScaleFactor * (targetWidth / capturedWidth)
-    );
 
     const safeName = String(title || "longshot")
       .replace(/[\\/:*?"<>|]/g, "_")
       .slice(0, 60);
-    const extension = format === "jpg" ? "jpg" : "png";
     const output = extension === "jpg"
-      ? await sharp(scaledPngBuffer).jpeg({ quality: 92, mozjpeg: true }).toBuffer()
-      : scaledPngBuffer;
+      ? await sharp(pngBuffer).jpeg({ quality: 92, mozjpeg: true }).toBuffer()
+      : pngBuffer;
 
     response.setHeader("Content-Type", extension === "jpg" ? "image/jpeg" : "image/png");
     response.setHeader(

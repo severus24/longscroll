@@ -52,6 +52,8 @@ const DEVICE_OUTPUT_WIDTH = 1200;
 const DEFAULT_RENDER_WIDTH = 800;
 const MIN_RENDER_WIDTH = 320;
 const MAX_RENDER_WIDTH = 2400;
+const MAX_SINGLE_IMAGE_HEIGHT = 12_000;
+const LONG_EXPORT_CHUNK_CSS_HEIGHT = 2_000;
 const themes = new Set(["dark", "light", "paper", "blue"]);
 const modes = new Set(["device", "fixed"]);
 const formats = new Set(["png", "jpg"]);
@@ -753,11 +755,11 @@ async function insertImageFiles(files) {
   }
 }
 
-function downloadBlob(blob) {
+function downloadBlob(blob, extension = state.format) {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
-  anchor.download = `${safeFilename()}.${state.format}`;
+  anchor.download = `${safeFilename()}.${extension}`;
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
@@ -775,11 +777,27 @@ async function waitForPageImages(page) {
   }));
 }
 
+function decodeImageBlob(blob) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(blob);
+    const image = new Image();
+    image.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(image);
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("导出图片解码失败"));
+    };
+    image.src = url;
+  });
+}
+
 async function resizeImageBlob(blob, targetWidth, format) {
-  const bitmap = await createImageBitmap(blob);
+  const image = await decodeImageBlob(blob);
   const targetHeight = Math.max(
     1,
-    Math.round(bitmap.height * (targetWidth / bitmap.width))
+    Math.round(image.naturalHeight * (targetWidth / image.naturalWidth))
   );
   const canvas = document.createElement("canvas");
   canvas.width = targetWidth;
@@ -787,8 +805,7 @@ async function resizeImageBlob(blob, targetWidth, format) {
   const context = canvas.getContext("2d");
   context.imageSmoothingEnabled = true;
   context.imageSmoothingQuality = "high";
-  context.drawImage(bitmap, 0, 0, targetWidth, targetHeight);
-  bitmap.close();
+  context.drawImage(image, 0, 0, targetWidth, targetHeight);
 
   const mimeType = format === "jpg" ? "image/jpeg" : "image/png";
   return new Promise((resolve, reject) => {
@@ -799,7 +816,120 @@ async function resizeImageBlob(blob, targetWidth, format) {
   });
 }
 
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let index = 0; index < 256; index += 1) {
+    let value = index;
+    for (let bit = 0; bit < 8; bit += 1) {
+      value = (value & 1) ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+    }
+    table[index] = value >>> 0;
+  }
+  return table;
+})();
+
+function crc32(bytes) {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc = CRC_TABLE[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function writeUint32(target, offset, value) {
+  target[offset] = (value >>> 24) & 0xff;
+  target[offset + 1] = (value >>> 16) & 0xff;
+  target[offset + 2] = (value >>> 8) & 0xff;
+  target[offset + 3] = value & 0xff;
+}
+
+function pngChunk(type, data = new Uint8Array()) {
+  const typeBytes = new TextEncoder().encode(type);
+  const chunk = new Uint8Array(12 + data.length);
+  writeUint32(chunk, 0, data.length);
+  chunk.set(typeBytes, 4);
+  chunk.set(data, 8);
+  const checksumInput = new Uint8Array(typeBytes.length + data.length);
+  checksumInput.set(typeBytes);
+  checksumInput.set(data, typeBytes.length);
+  writeUint32(chunk, 8 + data.length, crc32(checksumInput));
+  return chunk;
+}
+
+async function createStreamingPng({
+  width,
+  height,
+  totalCssHeight,
+  layoutWidth,
+  captureChunk
+}) {
+  if (typeof CompressionStream === "undefined") {
+    throw new Error("当前浏览器不支持超长图片导出，请使用最新版 Chrome 或 Safari");
+  }
+
+  const signature = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  const ihdr = new Uint8Array(13);
+  writeUint32(ihdr, 0, width);
+  writeUint32(ihdr, 4, height);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  const parts = [signature, pngChunk("IHDR", ihdr)];
+
+  let rawController;
+  const rawStream = new ReadableStream({
+    start(controller) {
+      rawController = controller;
+    }
+  });
+  const compressedStream = rawStream.pipeThrough(new CompressionStream("deflate"));
+  const reader = compressedStream.getReader();
+  const compressionPromise = (async () => {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(pngChunk("IDAT", value));
+    }
+  })();
+
+  const scale = width / layoutWidth;
+  for (let offset = 0; offset < totalCssHeight; offset += LONG_EXPORT_CHUNK_CSS_HEIGHT) {
+    const cssHeight = Math.min(LONG_EXPORT_CHUNK_CSS_HEIGHT, totalCssHeight - offset);
+    const targetTop = Math.round(offset * scale);
+    const targetBottom = Math.min(
+      height,
+      Math.round((offset + cssHeight) * scale)
+    );
+    const targetChunkHeight = Math.max(1, targetBottom - targetTop);
+    const canvas = await captureChunk(offset, cssHeight, targetChunkHeight);
+    const context = canvas.getContext("2d");
+    const rowBytes = width * 4;
+    const batchRows = 64;
+
+    for (let y = 0; y < targetChunkHeight; y += batchRows) {
+      const rows = Math.min(batchRows, targetChunkHeight - y);
+      const pixels = context.getImageData(0, y, width, rows).data;
+      const scanlines = new Uint8Array(rows * (rowBytes + 1));
+      for (let row = 0; row < rows; row += 1) {
+        const targetOffset = row * (rowBytes + 1);
+        scanlines[targetOffset] = 0;
+        scanlines.set(
+          pixels.subarray(row * rowBytes, (row + 1) * rowBytes),
+          targetOffset + 1
+        );
+      }
+      rawController.enqueue(scanlines);
+    }
+  }
+
+  rawController.close();
+  await compressionPromise;
+  parts.push(pngChunk("IEND"));
+  return new Blob(parts, { type: "image/png" });
+}
+
 async function exportInBrowser() {
+  const viewport = document.createElement("div");
+  viewport.className = "client-export-viewport";
   const exportPage = document.createElement("div");
   const content = DOMPurify.sanitize(md.render(state.markdown), {
     USE_PROFILES: { html: true },
@@ -813,19 +943,70 @@ async function exportInBrowser() {
   exportPage.style.setProperty("--line-height", state.lineHeight);
   exportPage.style.setProperty("--paragraph-gap", `${state.paragraphGap}px`);
   exportPage.innerHTML = content || '<p class="empty-preview">开始输入 Markdown</p>';
-  document.body.appendChild(exportPage);
+  viewport.style.width = `${layoutWidth}px`;
+  viewport.appendChild(exportPage);
+  document.body.appendChild(viewport);
 
   try {
     await document.fonts?.ready;
     await waitForPageImages(exportPage);
     const width = layoutWidth;
-    const height = Math.max(1, exportPage.scrollHeight);
+    const totalCssHeight = Math.max(1, exportPage.scrollHeight);
+    const targetWidth = currentOutputWidth();
+    const targetHeight = Math.max(
+      1,
+      Math.round(totalCssHeight * (targetWidth / layoutWidth))
+    );
+    const backgroundColor = getComputedStyle(exportPage).backgroundColor;
+
+    if (targetHeight > MAX_SINGLE_IMAGE_HEIGHT) {
+      const blob = await createStreamingPng({
+        width: targetWidth,
+        height: targetHeight,
+        totalCssHeight,
+        layoutWidth,
+        captureChunk: async (offset, cssHeight, targetChunkHeight) => {
+          viewport.style.height = `${cssHeight}px`;
+          exportPage.style.transform = `translateY(-${offset}px)`;
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+          const dataUrl = await toPng(viewport, {
+            width: layoutWidth,
+            height: cssHeight,
+            pixelRatio: targetWidth / layoutWidth,
+            cacheBust: true,
+            backgroundColor,
+            skipAutoScale: true,
+            style: {
+              position: "fixed",
+              top: "0",
+              left: "0",
+              zIndex: "1",
+              opacity: "1"
+            }
+          });
+          const image = await decodeImageBlob(await (await fetch(dataUrl)).blob());
+          const canvas = document.createElement("canvas");
+          canvas.width = targetWidth;
+          canvas.height = targetChunkHeight;
+          const context = canvas.getContext("2d");
+          context.imageSmoothingEnabled = true;
+          context.imageSmoothingQuality = "high";
+          context.drawImage(image, 0, 0, targetWidth, targetChunkHeight);
+          return canvas;
+        }
+      });
+      downloadBlob(blob, "png");
+      return { long: true, extension: "png" };
+    }
+
+    viewport.style.height = `${totalCssHeight}px`;
+    exportPage.style.transform = "none";
     const options = {
       width,
-      height,
+      height: totalCssHeight,
       pixelRatio: 3,
       cacheBust: true,
-      backgroundColor: getComputedStyle(exportPage).backgroundColor,
+      backgroundColor,
       skipAutoScale: true,
       style: {
         position: "fixed",
@@ -836,16 +1017,16 @@ async function exportInBrowser() {
       }
     };
     const dataUrl = state.format === "jpg"
-      ? await toJpeg(exportPage, { ...options, quality: 0.92 })
-      : await toPng(exportPage, options);
+      ? await toJpeg(viewport, { ...options, quality: 0.92 })
+      : await toPng(viewport, options);
     let blob = await (await fetch(dataUrl)).blob();
-    const targetWidth = currentOutputWidth();
     if (targetWidth !== width * 3) {
       blob = await resizeImageBlob(blob, targetWidth, state.format);
     }
     downloadBlob(blob);
+    return { long: false, extension: state.format };
   } finally {
-    exportPage.remove();
+    viewport.remove();
   }
 }
 
@@ -1120,8 +1301,10 @@ $("#exportBtn").addEventListener("click", async () => {
   exportButton.classList.add("loading");
 
   try {
+    let response;
+    let successMessage = "长图已生成";
     try {
-      const response = await fetch("/api/export", {
+      response = await fetch("/api/export", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1136,14 +1319,29 @@ $("#exportBtn").addEventListener("click", async () => {
           renderWidth: currentRenderWidth()
         })
       });
-
-      if (!response.ok) throw new Error("本地导出服务不可用");
-      downloadBlob(await response.blob());
     } catch {
-      await exportInBrowser();
+      const result = await exportInBrowser();
+      toast(result.long ? "超长文章已导出为 PNG 长图" : "长图已生成", "success");
+      return;
     }
 
-    toast("长图已生成", "success");
+    if (response.ok) {
+      const actualWidth = Number(response.headers.get("X-Image-Width"));
+      if (actualWidth && actualWidth < currentOutputWidth()) {
+        successMessage = `JPEG 高度受限，已自动输出 ${actualWidth}px 宽长图`;
+      }
+      downloadBlob(await response.blob());
+    } else {
+      const contentType = response.headers.get("Content-Type") || "";
+      if (contentType.includes("application/json")) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || "本地导出服务返回错误");
+      }
+      const result = await exportInBrowser();
+      successMessage = result.long ? "超长文章已导出为 PNG 长图" : "长图已生成";
+    }
+
+    toast(successMessage, "success");
   } catch (error) {
     toast(error.message || "导出失败", "error");
   } finally {
