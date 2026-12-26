@@ -455,30 +455,36 @@ test("adds breathing room between ChatGPT image groups and following text", asyn
     )
   ).png().toBuffer();
   const imageSrc = `data:image/png;base64,${image.toString("base64")}`;
-  const fixture = `
-    <div data-markdown-text-style="assistant-message">
-      <div data-dil-response="" data-d-direction="col">
-        <div data-d-component="row" data-d-direction="row" data-d-flex-in-row=""
-          style="flex: var(--w-box-flex-in-row, 0 0 auto); max-width: 768px; min-width: 0px; width: 100%;">
-          <div data-d-component="box" data-d-direction="col" style="max-width: 100%; min-width: 0px; width: 768px;">
-            <div>
-              <div data-d-component="grid" style="gap: 8px; grid-template-columns: repeat(3, minmax(0px, 1fr));">
-                <div data-d-component="grid-item" data-d-direction="col" style="--grid-item-column: span 3; --grid-item-row: auto;">
-                  <div data-d-component="row" data-d-direction="row" style="aspect-ratio: 363 / 200; width: 100%;">
-                    <div data-d-component="box" data-d-direction="col" data-d-clip="true"
-                      style="border-radius: 12px; height: 100%; width: 100%; overflow: hidden;">
-                      <div data-d-component="image" style="border-radius: 12px; height: 100%; width: 100%; overflow: hidden;">
-                        <img src="${imageSrc}" alt="图片组" style="height: 100%; width: 100%; object-fit: cover;">
-                      </div>
-                    </div>
+  const imageGroup = (component) => `
+    <div data-d-component="${component}" data-d-direction="${component === "row" ? "row" : "col"}"
+      style="max-width: 768px; min-width: 0px; width: 100%;">
+      <div data-d-component="box" data-d-direction="col" style="max-width: 100%; min-width: 0px; width: 768px;">
+        <div>
+          <div data-d-component="grid" style="gap: 8px; grid-template-columns: repeat(3, minmax(0px, 1fr));">
+            <div data-d-component="grid-item" data-d-direction="col" style="--grid-item-column: span 3; --grid-item-row: auto;">
+              <div data-d-component="row" data-d-direction="row" style="aspect-ratio: 363 / 200; width: 100%;">
+                <div data-d-component="box" data-d-direction="col" data-d-clip="true"
+                  style="border-radius: 12px; height: 100%; width: 100%; overflow: hidden;">
+                  <div data-d-component="image" style="border-radius: 12px; height: 100%; width: 100%; overflow: hidden;">
+                    <img src="${imageSrc}" alt="图片组" style="height: 100%; width: 100%; object-fit: cover;">
                   </div>
                 </div>
               </div>
             </div>
           </div>
         </div>
+      </div>
+    </div>`;
+  const fixture = `
+    <div data-markdown-text-style="assistant-message">
+      <div data-dil-response="" data-d-direction="col">
+        ${imageGroup("row")}
         <p data-d-component="text"><strong>主题：一场旅行的开始</strong></p>
         <p data-d-component="text">建议时长：12—15 分钟。</p>
+        ${imageGroup("box")}
+        <p data-d-component="text">盒子图片组后的说明。</p>
+        ${imageGroup("box")}
+        <h2 data-d-component="title" data-d-size="lg">图片后的标题</h2>
       </div>
     </div>`;
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
@@ -494,24 +500,53 @@ test("adds breathing room between ChatGPT image groups and following text", asyn
 
   const metrics = await page.evaluate(() => {
     const response = document.querySelector("#previewContent [data-dil-response]");
-    const text = [...response.querySelectorAll('[data-d-component="text"]')].find((item) =>
-      item.textContent.includes("主题：一场旅行的开始")
+    const groups = [...response.children].filter((element) =>
+      element.querySelector('[data-d-component="image"]')
     );
-    const imageGroup = text.previousElementSibling;
-    const groupRect = imageGroup.getBoundingClientRect();
-    const textRect = text.getBoundingClientRect();
     return {
       responseGap: getComputedStyle(response).gap,
-      groupMarginBottom: getComputedStyle(imageGroup).marginBottom,
-      gapPixels: Math.round(textRect.top - groupRect.bottom),
-      imageHeight: Math.round(imageGroup.querySelector("img").getBoundingClientRect().height)
+      groups: groups.map((group) => {
+        const next = group.nextElementSibling;
+        const groupRect = group.getBoundingClientRect();
+        const nextRect = next.getBoundingClientRect();
+        return {
+          component: group.getAttribute("data-d-component"),
+          nextComponent: next.getAttribute("data-d-component"),
+          marginBottom: getComputedStyle(group).marginBottom,
+          gapPixels: Math.round(nextRect.top - groupRect.bottom),
+          imageHeight: Math.round(
+            group.querySelector("img").getBoundingClientRect().height
+          )
+        };
+      })
     };
   });
 
   assert.equal(metrics.responseGap, "16px");
-  assert.equal(metrics.groupMarginBottom, "12px");
-  assert.equal(metrics.gapPixels, 28);
-  assert.ok(metrics.imageHeight > 100);
+  assert.deepEqual(
+    metrics.groups.map(({ imageHeight, ...group }) => group),
+    [
+      {
+        component: "row",
+        nextComponent: "text",
+        marginBottom: "12px",
+        gapPixels: 28
+      },
+      {
+        component: "box",
+        nextComponent: "text",
+        marginBottom: "12px",
+        gapPixels: 28
+      },
+      {
+        component: "box",
+        nextComponent: "title",
+        marginBottom: "4px",
+        gapPixels: 28
+      }
+    ]
+  );
+  assert.ok(metrics.groups.every((group) => group.imageHeight > 100));
   await context.close();
 });
 
