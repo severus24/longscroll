@@ -7,6 +7,8 @@ const OCR_TILE_OVERLAP = 140;
 let browserOcrWorkerPromise = null;
 let browserOcrProgressHandler = null;
 let paddleOcrPromise = null;
+let jiebaModule = null;
+let jiebaPromise = null;
 
 function browserOcrStatusText(message) {
   const status = String(message?.status || "").toLowerCase();
@@ -63,6 +65,30 @@ async function getPaddleOcr() {
   return paddleOcrPromise;
 }
 
+async function getJiebaTokenizer() {
+  if (jiebaModule) return jiebaModule;
+  if (!jiebaPromise) {
+    jiebaPromise = import("jieba-wasm")
+      .then(async (module) => {
+        const baseUrl =
+          (typeof import.meta !== "undefined" && import.meta.env?.BASE_URL) ||
+          "/";
+        const wasmUrl = new URL(
+          `${baseUrl}jieba_rs_wasm_bg.wasm`,
+          window.location.origin
+        ).href;
+        await module.default(wasmUrl);
+        jiebaModule = module;
+        return module;
+      })
+      .catch((error) => {
+        jiebaPromise = null;
+        throw error;
+      });
+  }
+  return jiebaPromise;
+}
+
 function visualTextWeight(value) {
   let weight = 0;
   for (const character of String(value || "")) {
@@ -92,7 +118,16 @@ export function segmentLineTokens(text, box, lineId, tile) {
   }
 
   const pieces = [];
-  if (typeof Intl !== "undefined" && Intl.Segmenter) {
+  if (jiebaModule?.tokenize) {
+    pieces.push(
+      ...jiebaModule
+        .tokenize(lineText, "default", true)
+        .map((token) => ({
+          segment: token.word,
+          isWordLike: /[\p{L}\p{N}]/u.test(token.word)
+        }))
+    );
+  } else if (typeof Intl !== "undefined" && Intl.Segmenter) {
     const segmenter = new Intl.Segmenter("zh-CN", { granularity: "word" });
     pieces.push(...segmenter.segment(lineText));
   } else {
@@ -719,8 +754,36 @@ export function initRedactor({
   async function recognizeWithPaddle(tiles, requestId) {
     const collected = [];
     let activeTileIndex = 0;
-    setOcrStatus("loading", "正在加载 PaddleOCR 模型");
-    const ocr = await getPaddleOcr();
+    const cached = Boolean(paddleOcrPromise);
+    const startedAt = Date.now();
+    let loadingTimer = 0;
+    setOcrStatus(
+      "loading",
+      cached
+        ? "正在启动 PaddleOCR"
+        : "首次加载 PaddleOCR 模型（完成后会缓存）"
+    );
+    loadingTimer = window.setInterval(() => {
+      if (requestId !== state.ocrRequest) return;
+      const seconds = Math.round((Date.now() - startedAt) / 1000);
+      setOcrStatus(
+        "loading",
+        cached
+          ? "正在启动 PaddleOCR"
+          : seconds >= 5
+            ? `首次加载 PaddleOCR · 已等待 ${seconds} 秒`
+            : "正在下载 PaddleOCR 模型"
+      );
+    }, 1000);
+
+    let ocr;
+    try {
+      const ocrPromise = getPaddleOcr();
+      const tokenizerPromise = getJiebaTokenizer().catch(() => null);
+      [ocr] = await Promise.all([ocrPromise, tokenizerPromise]);
+    } finally {
+      window.clearInterval(loadingTimer);
+    }
 
     for (let index = 0; index < tiles.length; index += 1) {
       if (requestId !== state.ocrRequest) return null;
@@ -772,6 +835,7 @@ export function initRedactor({
 
     try {
       setOcrStatus("loading", "正在加载浏览器 OCR");
+      await getJiebaTokenizer().catch(() => null);
       const worker = await getBrowserOcrWorker();
       for (let index = 0; index < tiles.length; index += 1) {
         if (requestId !== state.ocrRequest) return null;

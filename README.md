@@ -35,7 +35,8 @@
 
 - 上传、粘贴或拖入 PNG / JPEG / WebP 图片
 - 本地版优先使用 macOS Vision OCR；服务不可用时自动回退到浏览器 PaddleOCR PP-OCRv5
-- PaddleOCR 不可用时再回退到 Tesseract.js；浏览器识别使用行框 + 中文分词生成不重叠词块
+- PaddleOCR 不可用时再回退到 Tesseract.js；浏览器识别使用行框 + jieba-rs WASM 分词生成不重叠词块
+- 首次使用浏览器 OCR 会显示模型下载、初始化与等待时间提示，加载完成后由浏览器缓存
 - 支持中文、英文 OCR
 - 长截图自动切片识别，并合并重叠区域的重复词块
 - 「点选」模式把识别文字炸成可点击词块，也支持「整行」涂黑
@@ -193,7 +194,8 @@ Use the workspace switch in the top bar to move between **Long Image** and **Ima
 
 - Upload, paste, or drag PNG / JPEG / WebP images
 - macOS Vision OCR on the local server, with browser PaddleOCR PP-OCRv5 fallback and Tesseract as the final fallback
-- Browser OCR uses detected line boxes plus Chinese word segmentation to create non-overlapping word masks
+- Browser OCR uses detected line boxes plus jieba-rs WASM word segmentation to create non-overlapping word masks
+- First-time browser OCR shows model download, initialization, and elapsed-time status; models are cached after loading
 - Chinese and English OCR
 - Automatic OCR tiling for long screenshots with overlap de-duplication
 - Click recognized words or an entire line to create black masks
@@ -305,4 +307,5 @@ longscroll/
 - macOS Vision / Swift OCR
 - PaddleOCR PP-OCRv5 browser OCR
 - ONNX Runtime Web
+- jieba-rs WASM Chinese segmentation
 - Tesseract.js browser fallback

@@ -10,9 +10,12 @@
     "url": "git+https://github.com/severus24/longscroll.git"
   },
   "scripts": {
+    "prepare:assets": "node scripts/copy-jieba-wasm.mjs",
+    "predev": "npm run prepare:assets",
     "dev": "concurrently -k \"npm:server\" \"npm:vite\"",
     "server": "node server/index.js",
     "vite": "vite --host 127.0.0.1",
+    "prebuild": "npm run prepare:assets",
     "build": "vite build",
     "test:features": "node --test tests/feature-smoke.mjs",
     "deploy": "VITE_BASE_PATH=/longscroll/ npm run build && gh-pages -d dist --dotfiles",
@@ -23,6 +26,7 @@
     "dompurify": "^3.5.1",
     "express": "^4.21.2",
     "html-to-image": "^1.11.13",
+    "jieba-wasm": "^2.4.0",
     "lucide": "^0.468.0",
     "markdown-it": "^14.1.0",
     "markdown-it-task-lists": "^2.1.1",

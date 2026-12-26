@@ -3,3 +3,4 @@ dist/
 tmp/
 *.log
 .DS_Store
+public/jieba_rs_wasm_bg.wasm
