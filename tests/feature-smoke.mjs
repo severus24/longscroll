@@ -550,6 +550,47 @@ test("adds breathing room between ChatGPT image groups and following text", asyn
   await context.close();
 });
 
+test("removes empty ChatGPT paragraphs and applies auto row spacing", async () => {
+  const fixture = `
+    <div data-markdown-text-style="assistant-message">
+      <div data-dil-response="" data-d-direction="col">
+        <p data-d-component="text"></p>
+        <div data-d-component="row" data-d-direction="row" data-d-auto-spacing="" data-d-justify="between">
+          <p data-d-component="text"><strong>系列名称</strong></p>
+          <div data-d-component="badge" data-color="success" data-pill="" data-variant="soft">推荐方案</div>
+        </div>
+        <p data-d-component="text">下一段正文。</p>
+      </div>
+    </div>`;
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  await page.goto(baseUrl, { waitUntil: "networkidle" });
+  await page.locator('#contentModeSwitch [data-content-mode="html"]').click();
+  await page.locator("#editor").fill(fixture);
+  await page.locator("#previewContent .chatgpt-html").waitFor({ timeout: 5_000 });
+
+  const result = await page.evaluate(() => {
+    const response = document.querySelector("#previewContent [data-dil-response]");
+    const row = response.querySelector('[data-d-component="row"]');
+    return {
+      emptyParagraphs: response.querySelectorAll("p:empty").length,
+      rowDisplay: getComputedStyle(row).display,
+      rowGap: getComputedStyle(row).gap,
+      rowJustify: getComputedStyle(row).justifyContent,
+      firstChild: response.firstElementChild?.getAttribute("data-d-component")
+    };
+  });
+
+  assert.deepEqual(result, {
+    emptyParagraphs: 0,
+    rowDisplay: "flex",
+    rowGap: "8px",
+    rowJustify: "space-between",
+    firstChild: "row"
+  });
+  await context.close();
+});
+
 test("auto-detects pasted ChatGPT HTML and enables original-style mode", async () => {
   const fixture = `
     <div data-markdown-text-style="assistant-message">

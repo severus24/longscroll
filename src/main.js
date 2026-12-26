@@ -397,6 +397,14 @@ function sanitizeHtmlSource(value, preserveStyles = false) {
     parsed.body.querySelectorAll("[aria-hidden='true']").forEach((element) => {
       if (!element.hasAttribute("data-d-marker")) element.remove();
     });
+    parsed.body.querySelectorAll("p").forEach((paragraph) => {
+      if (
+        !paragraph.textContent.trim() &&
+        !paragraph.querySelector("img, svg, br, hr, video, audio, iframe")
+      ) {
+        paragraph.remove();
+      }
+    });
     parsed.body
       .querySelectorAll(
         [

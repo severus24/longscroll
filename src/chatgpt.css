@@ -129,6 +129,13 @@
   min-width: 0;
 }
 
+.chatgpt-html [data-d-auto-spacing][data-d-component="row"],
+.chatgpt-html [data-d-auto-spacing][data-d-component="box"],
+.chatgpt-html [data-d-auto-spacing][data-d-component="col"],
+.chatgpt-html [data-d-auto-spacing][data-d-component="grid-item"] {
+  gap: calc(var(--spacing) * 2);
+}
+
 .chatgpt-html [data-d-clip="true"] {
   overflow: hidden;
 }

@@ -363,6 +363,13 @@ function chatgptExclusiveFilter(frame) {
     return component !== "checkbox" && component !== "button";
   }
   if (
+    frame.tag === "p" &&
+    !String(frame.text || "").trim() &&
+    !(frame.mediaChildren || []).length
+  ) {
+    return true;
+  }
+  if (
     attributes["data-d-image-loading"] !== undefined ||
     attributes["data-d-component"] === "pressable" ||
     attributes["data-d-component"] === "popover-trigger" ||
