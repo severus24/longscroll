@@ -1226,6 +1226,10 @@ input[type="range"] {
   color: var(--accent);
 }
 
+.source-mode-label.is-chatgpt {
+  color: var(--success);
+}
+
 .html-style-block {
   margin-top: 22px;
   padding-top: 18px;

@@ -203,13 +203,23 @@
 .chatgpt-html [data-d-component="list"] {
   display: block;
   margin: 0;
-  padding-left: 1.45em;
+  padding-left: 1.55em;
+}
+
+.chatgpt-html [data-d-component="list"] [data-d-component="list"] {
+  margin-top: 8px;
+  padding-left: 1.4em;
 }
 
 .chatgpt-html [data-d-component="list-item"] {
   display: list-item;
-  margin: 0 0 9px;
+  margin: 0 0 10px;
   padding: 0;
+}
+
+.chatgpt-html [data-d-component="list-item"]::marker {
+  color: var(--color-text-secondary);
+  font-weight: 450;
 }
 
 .chatgpt-html [data-d-component="list-item"]:last-child {
@@ -233,10 +243,11 @@
   gap: 12px;
   margin: 0;
   padding: 0 0 0 16px;
-  color: var(--fg);
+  color: var(--color-text-secondary);
+  font-style: normal;
   background: transparent;
   border: 0;
-  border-left: 2px solid #4f4f4f;
+  border-left: 2px solid #5a5a5a;
   border-radius: 0;
 }
 
@@ -254,33 +265,43 @@
   width: 100%;
   margin: 0;
   overflow: hidden;
+  background: transparent;
+  border: 1px solid var(--color-border);
+  border-radius: var(--dil-radius-lg);
 }
 
 .chatgpt-html [data-d-table-viewport] {
   width: 100%;
   overflow-x: auto;
+  border-radius: inherit;
   scrollbar-width: thin;
 }
 
 .chatgpt-html [data-d-component="table"] table {
   display: table;
   width: 100%;
+  min-width: 100%;
   margin: 0;
   overflow: visible;
   font-size: 14px;
   line-height: 1.5;
-  border-collapse: collapse;
+  border-collapse: separate;
   border-spacing: 0;
 }
 
 .chatgpt-html [data-d-component="table-cell"] {
-  padding: 9px 12px;
+  padding: 10px 12px;
   color: var(--fg);
   text-align: left;
   vertical-align: top;
   background: transparent;
   border: 0;
-  border-bottom: 1px solid var(--color-border);
+  border-right: 1px solid var(--color-border-subtle);
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.chatgpt-html [data-d-component="table-row"] > [data-d-component="table-cell"]:last-child {
+  border-right: 0;
 }
 
 .chatgpt-html [data-d-component="table-row"]:last-child
@@ -288,16 +309,17 @@
   border-bottom: 0;
 }
 
+.chatgpt-html [data-d-component="table-row"]:first-child
+  [data-d-component="table-cell"] {
+  color: var(--fg);
+  font-weight: 650;
+  background: var(--color-surface-secondary);
+}
+
 .chatgpt-html [data-d-component="table-cell"] p {
   margin: 0;
-}
-
-.chatgpt-html [data-d-component="table-cell"]:first-child {
-  padding-left: 0;
-}
-
-.chatgpt-html [data-d-component="table-cell"]:last-child {
-  padding-right: 0;
+  font-size: inherit;
+  line-height: inherit;
 }
 
 .chatgpt-html [hidden],

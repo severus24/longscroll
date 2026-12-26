@@ -194,6 +194,33 @@ test("maps ChatGPT data components to the original card layout", async () => {
             </div>
           </div>
         </div>
+        <blockquote data-d-component="blockquote">
+          <p data-d-component="text">一段引用内容。</p>
+        </blockquote>
+        <ol data-d-component="list" data-d-marker="number" data-d-marker-layout="native">
+          <li data-d-component="list-item">
+            <div><div data-d-component="label"><p data-d-component="text">第一项内容</p></div></div>
+          </li>
+          <li data-d-component="list-item">
+            <div><div data-d-component="label"><p data-d-component="text">第二项内容</p></div></div>
+          </li>
+        </ol>
+        <div data-d-component="table">
+          <div data-d-table-viewport="true">
+            <table data-d-dividers="" style="table-layout: auto;">
+              <tbody>
+                <tr data-d-component="table-row">
+                  <th data-d-component="table-cell" data-d-valign="start"><p data-d-component="text">列一</p></th>
+                  <th data-d-component="table-cell" data-d-valign="start"><p data-d-component="text">列二</p></th>
+                </tr>
+                <tr data-d-component="table-row">
+                  <td data-d-component="table-cell" data-d-valign="start"><p data-d-component="text">内容一</p></td>
+                  <td data-d-component="table-cell" data-d-valign="start"><p data-d-component="text">内容二</p></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
       </div>
     </div>`;
 
@@ -214,6 +241,11 @@ test("maps ChatGPT data components to the original card layout", async () => {
     const frame = document.querySelector('#previewContent [data-d-image-frame]');
     const title = document.querySelector('#previewContent [data-d-component="title"][data-d-size="2xl"]');
     const row = document.querySelector('#previewContent [data-d-component="row"][data-d-align="start"]');
+    const listItem = document.querySelector('#previewContent [data-d-component="list-item"]');
+    const quote = document.querySelector('#previewContent [data-d-component="blockquote"]');
+    const table = document.querySelector('#previewContent [data-d-component="table"]');
+    const headerCell = document.querySelector('#previewContent th[data-d-component="table-cell"]');
+    const bodyCell = document.querySelector('#previewContent td[data-d-component="table-cell"]');
     const cardStyle = getComputedStyle(card);
     const badgeStyle = getComputedStyle(badge);
     const frameRect = frame.getBoundingClientRect();
@@ -229,6 +261,14 @@ test("maps ChatGPT data components to the original card layout", async () => {
       frameHeight: Math.round(frameRect.height),
       titleSize: getComputedStyle(title).fontSize,
       rowDisplay: getComputedStyle(row).display,
+      listDisplay: getComputedStyle(listItem).display,
+      listMarkerColor: getComputedStyle(listItem, "::marker").color,
+      quoteColor: getComputedStyle(quote).color,
+      quoteBorderLeft: getComputedStyle(quote).borderLeft,
+      tableBorder: getComputedStyle(table).border,
+      tableRadius: getComputedStyle(table).borderRadius,
+      headerBackground: getComputedStyle(headerCell).backgroundColor,
+      cellRightBorder: getComputedStyle(bodyCell).borderRight,
       loadingNodes: document.querySelectorAll("#previewContent [data-d-image-loading], #previewContent .TDEhyb5K").length
     };
   });
@@ -245,8 +285,56 @@ test("maps ChatGPT data components to the original card layout", async () => {
     frameHeight: 130,
     titleSize: "26px",
     rowDisplay: "flex",
+    listDisplay: "list-item",
+    listMarkerColor: "rgb(180, 180, 180)",
+    quoteColor: "rgb(180, 180, 180)",
+    quoteBorderLeft: "2px solid rgb(90, 90, 90)",
+    tableBorder: "1px solid rgb(38, 38, 38)",
+    tableRadius: "12px",
+    headerBackground: "rgb(20, 20, 20)",
+    cellRightBorder: "1px solid rgb(13, 13, 13)",
     loadingNodes: 0
   });
+  await context.close();
+});
+
+test("auto-detects pasted ChatGPT HTML and enables original-style mode", async () => {
+  const fixture = `
+    <div data-markdown-text-style="assistant-message">
+      <div data-d-response="" data-d-direction="col">
+        <h2 data-d-component="title" data-d-size="lg">自动识别测试</h2>
+        <p data-d-component="text">粘贴后应自动进入原样式适配。</p>
+      </div>
+    </div>`;
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  await page.goto(baseUrl, { waitUntil: "networkidle" });
+  await page.locator("#editor").evaluate((editor, source) => {
+    const clipboard = new DataTransfer();
+    clipboard.setData("text/plain", source);
+    editor.dispatchEvent(
+      new ClipboardEvent("paste", {
+        bubbles: true,
+        cancelable: true,
+        clipboardData: clipboard
+      })
+    );
+  }, fixture);
+  await page.waitForFunction(() =>
+    document.querySelector("#sourceModeLabel")?.textContent === "CHATGPT HTML"
+  );
+  assert.equal(
+    await page.locator("#contentModeSwitch button.active").getAttribute("data-content-mode"),
+    "html"
+  );
+  assert.equal(
+    await page.locator("#htmlStyleSwitch button.active").getAttribute("data-html-style"),
+    "preserve"
+  );
+  assert.equal(
+    await page.locator("#toast").textContent(),
+    "已识别 ChatGPT HTML，并启用原样式适配"
+  );
   await context.close();
 });
 

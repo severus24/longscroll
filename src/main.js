@@ -911,10 +911,16 @@ function schedulePersist() {
 
 function syncControls() {
   const visibleCharacters = (previewContent.textContent || "").replace(/\s/g, "").length;
+  const detectedChatGpt = state.contentMode === "html" && isChatGptHtmlSource(state.html);
   $("#documentTitle").textContent =
     state.workspace === "redactor" ? redactorUi.title : documentTitle();
   $("#wordCount").textContent = `${visibleCharacters.toLocaleString()} 字符`;
-  $("#sourceModeLabel").textContent = state.contentMode === "html" ? "HTML" : "MARKDOWN";
+  $("#sourceModeLabel").textContent = detectedChatGpt
+    ? "CHATGPT HTML"
+    : state.contentMode === "html"
+      ? "HTML"
+      : "MARKDOWN";
+  $("#sourceModeLabel").classList.toggle("is-chatgpt", detectedChatGpt);
   $("#zoomValue").textContent = `${Math.round(state.zoom * 100)}%`;
   $("#fontSize").value = state.fontSize;
   $("#lineHeight").value = state.lineHeight;
@@ -1220,9 +1226,12 @@ function setZoom(next) {
 
 async function readMarkdownFile(file) {
   const text = await file.text();
+  let detectedChatGpt = false;
   if (/\.html?$/i.test(file.name) || file.type === "text/html") {
     state.contentMode = "html";
     state.html = text;
+    detectedChatGpt = isChatGptHtmlSource(text);
+    if (detectedChatGpt) state.htmlStyleMode = "preserve";
   } else {
     state.contentMode = "markdown";
     state.markdown = text;
@@ -1230,7 +1239,12 @@ async function readMarkdownFile(file) {
   editor.value = text;
   render();
   setMobileView("editor");
-  toast(`已导入 ${file.name}`, "success");
+  toast(
+    detectedChatGpt
+      ? `已导入 ${file.name}，并识别 ChatGPT HTML`
+      : `已导入 ${file.name}`,
+    "success"
+  );
 }
 
 function fileToDataUrl(file) {
@@ -1576,6 +1590,30 @@ editor.addEventListener("keydown", (event) => {
 });
 
 editor.addEventListener("paste", async (event) => {
+  const plainText = event.clipboardData?.getData("text/plain") || "";
+  const htmlText = event.clipboardData?.getData("text/html") || "";
+  const chatgptText = isChatGptHtmlSource(plainText)
+    ? plainText
+    : isChatGptHtmlSource(htmlText)
+      ? htmlText
+      : "";
+  if (chatgptText) {
+    event.preventDefault();
+    if (state.contentMode === "html") {
+      const start = editor.selectionStart;
+      const end = editor.selectionEnd;
+      state.html = `${state.html.slice(0, start)}${chatgptText}${state.html.slice(end)}`;
+    } else {
+      state.html = chatgptText;
+      state.contentMode = "html";
+    }
+    state.htmlStyleMode = "preserve";
+    editor.value = state.html;
+    render();
+    toast("已识别 ChatGPT HTML，并启用原样式适配", "success");
+    return;
+  }
+
   const images = [...(event.clipboardData?.files || [])].filter((file) => file.type.startsWith("image/"));
   if (!images.length) return;
   event.preventDefault();
