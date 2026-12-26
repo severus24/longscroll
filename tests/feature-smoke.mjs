@@ -111,6 +111,10 @@ test("imports a full GPT HTML file and applies the selected style mode", async (
         <table><thead><tr><th>项目</th><th>结果</th></tr></thead>
         <tbody><tr><td>尺寸</td><td>与 Markdown 一致</td></tr></tbody></table>
         <pre><code>const ok = true;</code></pre>
+        <a href="javascript:alert(1)" onclick="alert(2)">危险链接</a>
+        <img src="data:image/png;base64,iVBORw0KGgo=" onerror="alert(3)" alt="">
+        <iframe src="https://example.com"></iframe>
+        <form><input value="unsafe"><button>提交</button></form>
       </article>
     </body>
   </html>`;
@@ -135,7 +139,11 @@ test("imports a full GPT HTML file and applies the selected style mode", async (
   assert.equal(await preview.locator("h1").textContent(), "GPT HTML 导入测试");
   assert.equal(await preview.locator("table tr").count(), 2);
   assert.equal(await preview.locator("pre code").textContent(), "const ok = true;");
-  assert.equal(await preview.locator("script, style").count(), 0);
+  assert.equal(await preview.locator("script, style, iframe, form, input, button").count(), 0);
+  const sanitizedMarkup = await preview.innerHTML();
+  assert.ok(!sanitizedMarkup.includes("javascript:"));
+  assert.ok(!sanitizedMarkup.includes("onclick"));
+  assert.ok(!sanitizedMarkup.includes("onerror"));
 
   await page.locator('#htmlStyleSwitch [data-html-style="preserve"]').click();
   await page.waitForFunction(
@@ -274,6 +282,7 @@ test("maps ChatGPT data components to the original card layout", async () => {
       tableBorder: getComputedStyle(table).border,
       tableRadius: getComputedStyle(table).borderRadius,
       headerBackground: getComputedStyle(headerCell).backgroundColor,
+      bodyCellBackground: getComputedStyle(bodyCell).backgroundColor,
       cellRightBorder: getComputedStyle(bodyCell).borderRight,
       loadingNodes: document.querySelectorAll("#previewContent [data-d-image-loading], #previewContent .TDEhyb5K").length
     };
@@ -298,6 +307,7 @@ test("maps ChatGPT data components to the original card layout", async () => {
     tableBorder: "1px solid rgb(38, 38, 38)",
     tableRadius: "12px",
     headerBackground: "rgb(20, 20, 20)",
+    bodyCellBackground: "rgba(0, 0, 0, 0)",
     cellRightBorder: "1px solid rgb(13, 13, 13)",
     loadingNodes: 0
   });
@@ -350,7 +360,7 @@ test("preserves ChatGPT code blocks, Shiki colors, and KaTeX MathML", async () =
       <div data-d-response="" data-d-direction="col">
         <div data-d-component="code-block">
           <div><span>python</span><button type="button">复制代码</button></div>
-          <pre><code class="language-python"><span class="line"><span style="--shiki-light:#cf222e;--shiki-dark:#ff7b72">const</span> value = 1;</span></code></pre>
+          <pre><div><code class="language-python"><span class="line"><span style="--shiki-light:#cf222e;--shiki-dark:#ff7b72">const</span> value = 1;</span></code></div></pre>
         </div>
         <p data-d-component="text">行内代码：<code>const x = 1</code></p>
         <div class="katex-display">
@@ -371,6 +381,7 @@ test("preserves ChatGPT code blocks, Shiki colors, and KaTeX MathML", async () =
   const result = await page.evaluate(() => {
     const codeBlock = document.querySelector('#previewContent [data-d-component="code-block"]');
     const pre = codeBlock.querySelector("pre");
+    const preCode = pre.querySelector("code");
     const inlineCode = document.querySelector('#previewContent p code');
     const shiki = codeBlock.querySelector('span[style*="--shiki-dark"]');
     const math = document.querySelector("#previewContent math");
@@ -381,6 +392,8 @@ test("preserves ChatGPT code blocks, Shiki colors, and KaTeX MathML", async () =
       preWhiteSpace: getComputedStyle(pre).whiteSpace,
       preOverflowX: getComputedStyle(pre).overflowX,
       preBackground: getComputedStyle(pre).backgroundColor,
+      preCodeBackground: getComputedStyle(preCode).backgroundColor,
+      preCodeBorderWidth: getComputedStyle(preCode).borderTopWidth,
       inlineCodeBackground: getComputedStyle(inlineCode).backgroundColor,
       inlineCodeRadius: getComputedStyle(inlineCode).borderRadius,
       shikiColor: getComputedStyle(shiki).color,
@@ -396,6 +409,8 @@ test("preserves ChatGPT code blocks, Shiki colors, and KaTeX MathML", async () =
     preWhiteSpace: "pre",
     preOverflowX: "auto",
     preBackground: "rgb(13, 17, 23)",
+    preCodeBackground: "rgba(0, 0, 0, 0)",
+    preCodeBorderWidth: "0px",
     inlineCodeBackground: "rgb(20, 20, 20)",
     inlineCodeRadius: "5px",
     shikiColor: "rgb(255, 123, 114)",

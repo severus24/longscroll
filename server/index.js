@@ -309,8 +309,8 @@ function chatgptExclusiveFilter(frame) {
   }
   const classes = String(attributes.class || "").split(/\s+/);
   return classes.some((name) =>
-    ["qQKacKL6", "TDEhyb5K", "sw1xXdtI", "oCs05XOp", "lGemzxn0"].includes(name)
-    || name === "katex-html"
+    ["qQKacKL6", "TDEhyb5K", "sw1xXdtI", "oCs05XOp", "lGemzxn0"].includes(name) ||
+      name === "katex-html"
   );
 }
 

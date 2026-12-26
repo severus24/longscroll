@@ -305,7 +305,7 @@ export function initRedactor({
               class="ocr-line-toggle${lineFullyMasked ? " selected" : ""}"
               type="button"
               data-line-key="${escapeHtml(key)}"
-              aria-pressed="${lineMasked}"
+              aria-pressed="${lineFullyMasked}"
             >整行</button>
             ${tokens.map((token) => {
               const masked = maskedKeys.has(`ocr:${token.id}`);
