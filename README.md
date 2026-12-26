@@ -1,7 +1,7 @@
 # 长卷 LONGSCROLL
 
-**把 Markdown，铺成一张长图。**<br>
-**Turn Markdown into a polished long image.**
+**把 Markdown 与 GPT HTML，铺成一张长图；也能在本机给图片脱敏。**<br>
+**Turn Markdown and GPT HTML into polished long images, and redact images locally.**
 
 [在线体验 Live Demo](https://severus24.github.io/longscroll/) · [中文](#中文说明) · [English](#english)
 
@@ -16,6 +16,10 @@
 ### 功能
 
 - Markdown 实时预览与本地自动保存
+- 粘贴 GPT 回答的完整 HTML，直接套用长图主题或保留安全内联样式
+- 为 ChatGPT 复制出的 DOM HTML 适配卡片、徽章、缩略图、表格、引用等原始组件样式
+- 图片脱敏工作台：上传或粘贴图片后，通过本机 OCR 点选词块或手动框选涂黑
+- 图片脱敏结果按原尺寸导出 PNG / JPEG，识别与导出均在本机完成
 - 可拖拽调整左右分栏，自动记住最近宽度
 - 导入 `.md`、`.markdown`、`.txt` 文件
 - 支持本地图片上传、粘贴和拖放
@@ -59,6 +63,14 @@ npm start
 
 默认访问 `http://127.0.0.1:4174`。
 
+### 功能测试
+
+```bash
+npm run test:features
+```
+
+测试覆盖 GPT HTML 文件导入、样式净化与保留、长图导出一致性，以及长截图 OCR 切片和整行脱敏。
+
 ### GitHub Pages
 
 ```bash
@@ -96,6 +108,9 @@ The desktop layout places the live reading preview on the left and the Markdown 
 ### Features
 
 - Live Markdown preview and local autosave
+- Paste GPT HTML and render it with the current long-image theme or safe inline styles
+- Local image redaction with OCR word selection and manual black-box drawing
+- Export redacted images at their original dimensions as PNG or JPEG
 - Resizable split view with saved width
 - Import `.md`, `.markdown`, and `.txt` files
 - Upload, paste, and drag local images

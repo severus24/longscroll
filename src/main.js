@@ -11,8 +11,11 @@ import {
   createIcons,
   Download,
   Eye,
+  Eraser,
+  FileCode2,
   FileText,
   Heading2,
+  Images,
   ImagePlus,
   Italic,
   Link2,
@@ -26,14 +29,20 @@ import {
   Plus,
   Quote,
   RotateCcw,
+  ScanText,
   SeparatorHorizontal,
+  ShieldCheck,
   Smartphone,
+  SquareDashed,
   Trash2,
+  Undo2,
   Upload
 } from "lucide";
 import { sample } from "./sample.js";
+import { initRedactor } from "./redactor.js";
 import "./style.css";
 import "./article.css";
+import "./chatgpt.css";
 
 const md = new MarkdownIt({
   html: false,
@@ -59,6 +68,102 @@ const LONG_EXPORT_CHUNK_CSS_HEIGHT = 2_000;
 const themes = new Set(["dark", "light", "paper", "blue"]);
 const modes = new Set(["device", "fixed"]);
 const formats = new Set(["png", "jpg"]);
+const workspaces = new Set(["writer", "redactor"]);
+const contentModes = new Set(["markdown", "html"]);
+const htmlStyleModes = new Set(["theme", "preserve"]);
+const safeInlineStyleProperties = new Set([
+  "--markdown-link-color",
+  "--puik-portal-zoom",
+  "--color-border",
+  "--color-border-subtle",
+  "--color-text-secondary",
+  "--color-surface-secondary",
+  "--color-surface-tertiary",
+  "--color-background-info-surface",
+  "--theme-user-msg-bg",
+  "--dil-radius-md",
+  "--dil-radius-lg",
+  "--dil-radius-xl",
+  "--dil-image-loading-light-bg",
+  "--w-box-gutter-block-end",
+  "--w-box-gutter-block-start",
+  "--w-box-gutter-inline-end",
+  "--w-box-gutter-inline-start",
+  "--spacing",
+  "--divider-color",
+  "--divider-size",
+  "--smoothing-background-color",
+  "--loading-block-duration",
+  "--d-list-row-gap",
+  "--gray-400",
+  "color",
+  "background",
+  "background-color",
+  "font",
+  "font-size",
+  "font-weight",
+  "font-style",
+  "line-height",
+  "letter-spacing",
+  "text-align",
+  "text-decoration",
+  "text-transform",
+  "white-space",
+  "margin",
+  "margin-top",
+  "margin-right",
+  "margin-bottom",
+  "margin-left",
+  "padding",
+  "padding-top",
+  "padding-right",
+  "padding-bottom",
+  "padding-left",
+  "border",
+  "border-color",
+  "border-style",
+  "border-width",
+  "border-radius",
+  "border-left",
+  "border-top",
+  "border-right",
+  "border-bottom",
+  "display",
+  "gap",
+  "width",
+  "min-width",
+  "max-width",
+  "height",
+  "min-height",
+  "max-height",
+  "overflow-x",
+  "overflow",
+  "vertical-align",
+  "padding-block",
+  "padding-block-start",
+  "padding-block-end",
+  "padding-inline",
+  "padding-inline-start",
+  "padding-inline-end",
+  "margin-block",
+  "margin-block-start",
+  "margin-block-end",
+  "margin-inline",
+  "margin-inline-start",
+  "margin-inline-end",
+  "aspect-ratio",
+  "flex",
+  "flex-grow",
+  "flex-shrink",
+  "flex-basis",
+  "object-fit",
+  "object-position",
+  "table-layout",
+  "border-collapse",
+  "border-spacing",
+  "list-style",
+  "list-style-type"
+]);
 
 function readSavedState() {
   try {
@@ -78,7 +183,11 @@ const shouldUseSample =
   );
 const state = {
   markdown: shouldUseSample ? sample : saved.markdown,
+  html: typeof saved.html === "string" ? saved.html : "",
   sampleVersion: SAMPLE_VERSION,
+  workspace: workspaces.has(saved.workspace) ? saved.workspace : "writer",
+  contentMode: contentModes.has(saved.contentMode) ? saved.contentMode : "markdown",
+  htmlStyleMode: htmlStyleModes.has(saved.htmlStyleMode) ? saved.htmlStyleMode : "preserve",
   theme: themes.has(saved.theme) ? saved.theme : "dark",
   mode: modes.has(saved.mode) ? saved.mode : "device",
   format: formats.has(saved.format) ? saved.format : "png",
@@ -107,8 +216,11 @@ const icons = {
   Copy,
   Download,
   Eye,
+  Eraser,
+  FileCode2,
   FileText,
   Heading2,
+  Images,
   ImagePlus,
   Italic,
   Link2,
@@ -122,9 +234,13 @@ const icons = {
   Plus,
   Quote,
   RotateCcw,
+  ScanText,
   SeparatorHorizontal,
+  ShieldCheck,
   Smartphone,
+  SquareDashed,
   Trash2,
+  Undo2,
   Upload
 };
 
@@ -150,6 +266,134 @@ function currentOutputWidth() {
   return state.mode === "fixed" ? state.renderWidth : DEVICE_OUTPUT_WIDTH;
 }
 
+function currentSource() {
+  return state.contentMode === "html" ? state.html : state.markdown;
+}
+
+function setCurrentSource(value) {
+  if (state.contentMode === "html") state.html = value;
+  else state.markdown = value;
+}
+
+function extractHtmlBody(value) {
+  const source = String(value || "");
+  const match = source.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+  const fragment = match ? match[1] : source;
+  if (!fragment.trim()) return "";
+  const parsed = new DOMParser().parseFromString(fragment, "text/html");
+  return parsed.body.innerHTML;
+}
+
+function isChatGptHtmlSource(value) {
+  return /data-markdown-text-style=["']assistant-message["']|data-d-component=["']title["']/i.test(
+    String(value || "")
+  );
+}
+
+function shouldUseChatGptStyles() {
+  return (
+    state.contentMode === "html" &&
+    state.htmlStyleMode === "preserve" &&
+    isChatGptHtmlSource(state.html)
+  );
+}
+
+function sanitizeInlineStyle(value) {
+  return String(value || "")
+    .split(";")
+    .map((declaration) => declaration.trim())
+    .filter(Boolean)
+    .filter((declaration) => {
+      const separator = declaration.indexOf(":");
+      if (separator < 0) return false;
+      const property = declaration.slice(0, separator).trim().toLowerCase();
+      const propertyValue = declaration.slice(separator + 1).trim();
+      return (
+        safeInlineStyleProperties.has(property) &&
+        propertyValue &&
+        !/(?:url\s*\(|expression\s*\(|javascript:|@import|behavior\s*:|-moz-binding)/i.test(propertyValue)
+      );
+    })
+    .join("; ");
+}
+
+function sanitizeHtmlSource(value, preserveStyles = false) {
+  const fragment = extractHtmlBody(value);
+  if (!fragment.trim()) return "";
+  const parsed = new DOMParser().parseFromString(fragment, "text/html");
+  if (preserveStyles && isChatGptHtmlSource(fragment)) {
+    parsed.body
+      .querySelectorAll(
+        [
+          "button",
+          "[data-d-component='pressable']",
+          "[data-d-component='popover-trigger']",
+          "[data-d-image-loading]",
+          "[aria-hidden='true']",
+          "[hidden]",
+          ".qQKacKL6",
+          ".TDEhyb5K",
+          ".sw1xXdtI",
+          ".oCs05XOp",
+          ".lGemzxn0"
+        ].join(",")
+      )
+      .forEach((element) => element.remove());
+  }
+  parsed.body.querySelectorAll("[style]").forEach((element) => {
+    if (!preserveStyles) {
+      element.removeAttribute("style");
+      return;
+    }
+    const safeStyle = sanitizeInlineStyle(element.getAttribute("style"));
+    if (safeStyle) element.setAttribute("style", safeStyle);
+    else element.removeAttribute("style");
+  });
+  if (!preserveStyles) {
+    parsed.body.querySelectorAll("[class]").forEach((element) => {
+      element.removeAttribute("class");
+    });
+  }
+
+  const clean = DOMPurify.sanitize(parsed.body.innerHTML, {
+    USE_PROFILES: { html: true },
+    FORBID_TAGS: [
+      "style",
+      "script",
+      "iframe",
+      "object",
+      "embed",
+      "form",
+      "input",
+      "button",
+      "textarea",
+      "select",
+      "link",
+      "meta",
+      "base"
+    ],
+    FORBID_ATTR: ["srcdoc"],
+    ALLOW_DATA_ATTR: preserveStyles
+  });
+  const template = document.createElement("template");
+  template.innerHTML = clean;
+  template.content.querySelectorAll("a").forEach((link) => {
+    link.setAttribute("target", "_blank");
+    link.setAttribute("rel", "noreferrer noopener");
+  });
+  return template.innerHTML;
+}
+
+function renderCurrentContent() {
+  if (state.contentMode === "html") {
+    return sanitizeHtmlSource(state.html, state.htmlStyleMode === "preserve");
+  }
+  return DOMPurify.sanitize(md.render(state.markdown), {
+    USE_PROFILES: { html: true },
+    ADD_ATTR: ["target", "rel", "checked", "disabled"]
+  });
+}
+
 function escapeHtml(value) {
   return String(value)
     .replaceAll("&", "&amp;")
@@ -167,6 +411,13 @@ function stripInlineMarkdown(value) {
 }
 
 function documentTitle() {
+  if (state.contentMode === "html") {
+    const clean = sanitizeHtmlSource(state.html, false);
+    if (!clean) return "未命名长图";
+    const parsed = new DOMParser().parseFromString(clean, "text/html");
+    const heading = parsed.querySelector("h1, h2, h3");
+    return heading?.textContent?.trim().slice(0, 60) || "GPT HTML 长图";
+  }
   const heading = state.markdown.match(/^#\s+(.+)$/m);
   return heading ? stripInlineMarkdown(heading[1]) || "未命名长图" : "未命名长图";
 }
@@ -195,7 +446,7 @@ app.innerHTML = `
           <strong>长卷</strong>
           <span>LONGSCROLL</span>
         </div>
-        <span class="brand-tagline">把 Markdown，铺成一张长图</span>
+        <span class="brand-tagline">把内容，铺成一张长图</span>
       </div>
 
       <div class="header-document">
@@ -204,6 +455,14 @@ app.innerHTML = `
       </div>
 
       <div class="header-actions">
+        <div class="segmented workspace-switch" id="workspaceSwitch" aria-label="工作区切换">
+          <button class="active" data-workspace="writer" type="button" title="长图排版">
+            <i data-lucide="file-text"></i><span>长图</span>
+          </button>
+          <button data-workspace="redactor" type="button" title="图片脱敏">
+            <i data-lucide="shield-check"></i><span>图片脱敏</span>
+          </button>
+        </div>
         <button class="button button-secondary reset-button" id="resetBtn" type="button" title="恢复示例内容">
           <i data-lucide="rotate-ccw"></i>
           <span>重置</span>
@@ -317,38 +576,50 @@ app.innerHTML = `
         <span class="splitter-grip" aria-hidden="true"></span>
       </div>
 
-      <section class="editor-workspace" data-panel="editor" aria-label="Markdown 编辑器">
+      <section
+        class="editor-workspace"
+        id="editorWorkspace"
+        data-panel="editor"
+        data-content-mode="${state.contentMode}"
+        aria-label="长图内容编辑器"
+      >
         <header class="workspace-header editor-header">
-          <div class="workspace-title">
+          <div class="workspace-title editor-title-block">
             <div>
               <span class="eyebrow">CONTENT</span>
-              <h1>Markdown 编辑</h1>
+              <div class="editor-title-row">
+                <h1>内容编辑</h1>
+                <div class="segmented content-mode-switch" id="contentModeSwitch" aria-label="内容格式">
+                  <button class="active" data-content-mode="markdown" type="button">Markdown</button>
+                  <button data-content-mode="html" type="button">GPT HTML</button>
+                </div>
+              </div>
             </div>
           </div>
 
           <div class="editor-file-actions">
-            <label class="icon-action" for="fileInput" title="导入 Markdown 文件">
+            <label class="icon-action" for="fileInput" title="导入 Markdown 或 HTML 文件">
               <i data-lucide="upload"></i>
-              <span class="sr-only">导入 Markdown 文件</span>
+              <span class="sr-only">导入源文件</span>
             </label>
-            <input id="fileInput" type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" hidden />
+            <input id="fileInput" type="file" accept=".md,.markdown,.txt,.html,.htm,text/markdown,text/plain,text/html" hidden />
             <label class="icon-action" for="imageInput" title="插入本地图片">
               <i data-lucide="image-plus"></i>
               <span class="sr-only">插入本地图片</span>
             </label>
             <input id="imageInput" type="file" accept="image/*" multiple hidden />
-            <button class="icon-action" id="copyBtn" type="button" title="复制 Markdown">
+            <button class="icon-action" id="copyBtn" type="button" title="复制源码">
               <i data-lucide="copy"></i>
-              <span class="sr-only">复制 Markdown</span>
+              <span class="sr-only">复制源码</span>
             </button>
             <button class="icon-action" id="clearBtn" type="button" title="清空内容">
               <i data-lucide="trash-2"></i>
-              <span class="sr-only">清空 Markdown 内容</span>
+              <span class="sr-only">清空内容</span>
             </button>
           </div>
         </header>
 
-        <div class="format-toolbar" aria-label="Markdown 格式工具">
+        <div class="format-toolbar" aria-label="内容格式工具">
           <div class="format-buttons">
             <button data-format="heading" type="button" title="二级标题"><i data-lucide="heading-2"></i></button>
             <button data-format="bold" type="button" title="粗体"><i data-lucide="bold"></i></button>
@@ -360,6 +631,7 @@ app.innerHTML = `
             <button data-format="code" type="button" title="行内代码"><i data-lucide="code-2"></i></button>
             <button data-format="divider" type="button" title="分隔线"><i data-lucide="separator-horizontal"></i></button>
           </div>
+          <span class="source-mode-label" id="sourceModeLabel">MARKDOWN</span>
           <span class="character-count" id="wordCount">0 字符</span>
         </div>
 
@@ -367,7 +639,7 @@ app.innerHTML = `
           <textarea
             id="editor"
             spellcheck="false"
-            aria-label="Markdown 编辑器"
+            aria-label="长图内容编辑器"
             placeholder="在这里输入 Markdown..."
           ></textarea>
         </div>
@@ -417,6 +689,14 @@ app.innerHTML = `
               </label>
             </div>
 
+            <div class="setting-block html-style-block" id="htmlStyleBlock" hidden>
+              <span class="setting-label">HTML 样式</span>
+              <div class="segmented light-segmented" id="htmlStyleSwitch">
+                <button class="active" data-html-style="theme" type="button">适配主题</button>
+                <button data-html-style="preserve" type="button">保留样式</button>
+              </div>
+            </div>
+
             <div class="export-settings-row">
               <div class="format-setting">
                 <span class="setting-label">图片格式</span>
@@ -431,11 +711,112 @@ app.innerHTML = `
       </section>
     </main>
 
+    <main class="redactor-workspace" id="redactorWorkspace" aria-label="图片脱敏工作台" hidden>
+      <section class="redactor-stage" aria-label="图片脱敏预览">
+        <header class="workspace-header preview-header redactor-header">
+          <div class="workspace-title">
+            <div>
+              <span class="eyebrow">REDACT</span>
+              <h1>图片脱敏</h1>
+              <div class="preview-output-facts" aria-label="图片与遮罩信息">
+                <span>图片 <strong id="redactorDimensions">未选择</strong></span>
+                <i aria-hidden="true"></i>
+                <span>遮罩 <strong id="redactorMaskCount">0 处</strong></span>
+              </div>
+            </div>
+          </div>
+
+          <div class="preview-actions redactor-actions">
+            <div class="redactor-tools">
+              <button class="button button-primary redactor-upload-button" type="button" data-redactor-upload>
+                <i data-lucide="image-plus"></i><span>上传图片</span>
+              </button>
+              <div class="segmented redact-tool-switch" id="redactorToolSwitch" aria-label="脱敏工具">
+                <button class="active" data-redact-tool="select" type="button" title="点选识别词块">
+                  <i data-lucide="scan-text"></i><span>点选</span>
+                </button>
+                <button data-redact-tool="draw" type="button" title="手动框选">
+                  <i data-lucide="square-dashed"></i><span>框选</span>
+                </button>
+              </div>
+            </div>
+            <div class="zoom-control" aria-label="图片缩放">
+              <button id="redactorZoomOut" type="button" title="缩小图片"><i data-lucide="minus"></i></button>
+              <span id="redactorZoomValue">100%</span>
+              <button id="redactorZoomIn" type="button" title="放大图片"><i data-lucide="plus"></i></button>
+              <button id="redactorZoomFit" type="button" title="适应窗口"><i data-lucide="maximize-2"></i></button>
+            </div>
+          </div>
+        </header>
+
+        <div class="redactor-viewport" id="redactorViewport">
+          <div class="redactor-empty" id="redactorEmpty">
+            <span class="redactor-empty-icon"><i data-lucide="images"></i></span>
+            <strong>上传图片开始脱敏</strong>
+            <span>也可以直接粘贴或拖入图片</span>
+            <button class="button button-primary" type="button" data-redactor-upload>
+              <i data-lucide="upload"></i><span>选择图片</span>
+            </button>
+          </div>
+
+          <div class="redactor-artboard" id="redactorArtboard" hidden>
+            <div class="redactor-image-shell" id="redactorImageShell">
+              <img id="redactorImage" alt="待脱敏图片" draggable="false" />
+              <div class="redactor-overlay" id="redactorOverlay" data-tool="select"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <aside class="redactor-panel" aria-label="大爆炸文字识别">
+        <div class="settings-heading redactor-panel-heading">
+          <div>
+            <span class="eyebrow">BIG BANG</span>
+            <h2>文字大爆炸</h2>
+          </div>
+          <span class="local-processing-badge"><i data-lucide="shield-check"></i>本机处理</span>
+        </div>
+
+        <div class="redactor-panel-content">
+          <div class="ocr-status" id="redactorOcrStatus" data-state="idle">
+            <span class="ocr-status-icon"><i data-lucide="scan-text"></i></span>
+            <div>
+              <span>识别状态</span>
+              <strong>等待图片</strong>
+            </div>
+          </div>
+
+          <div class="ocr-list" id="redactorOcrList">
+            <div class="ocr-placeholder">上传图片后，文字会在这里炸开。</div>
+          </div>
+
+          <div class="redactor-panel-actions">
+            <button class="button button-secondary" id="redactorUndoBtn" type="button" disabled>
+              <i data-lucide="undo-2"></i><span>撤销</span>
+            </button>
+            <button class="button button-secondary" id="redactorClearBtn" type="button" disabled>
+              <i data-lucide="eraser"></i><span>清空遮罩</span>
+            </button>
+          </div>
+
+          <div class="redactor-format-block">
+            <span class="setting-label">导出格式</span>
+            <div class="segmented light-segmented" id="redactorFormatSwitch">
+              <button class="active" data-redact-format="png" type="button">PNG</button>
+              <button data-redact-format="jpg" type="button">JPEG</button>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <input id="redactorFileInput" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+
     <div class="drop-overlay" id="dropOverlay" aria-hidden="true">
       <div class="drop-target">
         <i data-lucide="upload"></i>
         <strong>松开以导入</strong>
-        <span>Markdown 或图片</span>
+        <span>长图内容或待脱敏图片</span>
       </div>
     </div>
 
@@ -455,15 +836,43 @@ const saveState = $("#saveState");
 const saveText = $("#saveText");
 const exportButton = $("#exportBtn");
 const toastElement = $("#toast");
+const editorWorkspace = $("#editorWorkspace");
+const redactorWorkspace = $("#redactorWorkspace");
+const resetButton = $("#resetBtn");
 
-editor.value = state.markdown;
+editor.value = currentSource();
 
 let renderFrame = 0;
 let saveTimer = 0;
 let toastTimer = 0;
 let isDropActive = false;
+let redactor;
+const redactorUi = {
+  title: "图片脱敏",
+  hasImage: false
+};
+
+redactor = initRedactor({
+  toast,
+  isActive: () => state.workspace === "redactor",
+  onImageChange: (info) => {
+    redactorUi.hasImage = Boolean(info);
+    redactorUi.title = info?.name || "图片脱敏";
+    if (state.workspace === "redactor") updateWorkspaceHeader();
+  },
+  onMaskCountChange: (count) => {
+    if (state.workspace === "redactor" && redactorUi.hasImage) {
+      saveText.textContent = count ? `已标记 ${count} 处` : "本机处理";
+    }
+  }
+});
 
 function setSaveStatus(status) {
+  if (state.workspace === "redactor") {
+    saveState.classList.remove("saving", "error");
+    saveText.textContent = redactorUi.hasImage ? "本机处理" : "等待图片";
+    return;
+  }
   saveState.classList.toggle("saving", status === "saving");
   saveState.classList.toggle("error", status === "error");
   saveText.textContent = status === "saving" ? "正在保存" : status === "error" ? "保存失败" : "已保存";
@@ -473,7 +882,11 @@ function persistState() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
       markdown: state.markdown,
+      html: state.html,
       sampleVersion: state.sampleVersion,
+      workspace: state.workspace,
+      contentMode: state.contentMode,
+      htmlStyleMode: state.htmlStyleMode,
       theme: state.theme,
       mode: state.mode,
       format: state.format,
@@ -497,8 +910,11 @@ function schedulePersist() {
 }
 
 function syncControls() {
-  $("#documentTitle").textContent = documentTitle();
-  $("#wordCount").textContent = `${state.markdown.replace(/\s/g, "").length.toLocaleString()} 字符`;
+  const visibleCharacters = (previewContent.textContent || "").replace(/\s/g, "").length;
+  $("#documentTitle").textContent =
+    state.workspace === "redactor" ? redactorUi.title : documentTitle();
+  $("#wordCount").textContent = `${visibleCharacters.toLocaleString()} 字符`;
+  $("#sourceModeLabel").textContent = state.contentMode === "html" ? "HTML" : "MARKDOWN";
   $("#zoomValue").textContent = `${Math.round(state.zoom * 100)}%`;
   $("#fontSize").value = state.fontSize;
   $("#lineHeight").value = state.lineHeight;
@@ -506,11 +922,33 @@ function syncControls() {
   $("#fontSizeValue").textContent = `${state.fontSize} px`;
   $("#lineHeightValue").textContent = Number(state.lineHeight).toFixed(2);
   $("#paragraphGapValue").textContent = `${state.paragraphGap} px`;
-  $("#clearBtn").disabled = !state.markdown.trim();
+  $("#clearBtn").disabled = !currentSource().trim();
   $("#outputWidthValue").textContent = `${currentOutputWidth().toLocaleString()} px`;
   $("#renderWidthInput").value = state.renderWidth;
   $("#renderWidthControl").hidden = state.mode !== "fixed";
+  $("#htmlStyleBlock").hidden = state.contentMode !== "html";
+  editor.placeholder = state.contentMode === "html"
+    ? "粘贴 GPT 回答的完整 HTML 源码..."
+    : "在这里输入 Markdown...";
+  editorWorkspace.dataset.contentMode = state.contentMode;
   previewDevice.style.setProperty("--render-width", `${currentRenderWidth()}px`);
+  if (state.workspace === "writer") {
+    resetButton.title = state.contentMode === "html" ? "清空 HTML 内容" : "恢复示例内容";
+    resetButton.querySelector("span").textContent = "重置";
+    exportButton.querySelector("span").textContent = "导出长图";
+  }
+
+  $$("#contentModeSwitch button").forEach((button) => {
+    const active = button.dataset.contentMode === state.contentMode;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+
+  $$("#htmlStyleSwitch button").forEach((button) => {
+    const active = button.dataset.htmlStyle === state.htmlStyleMode;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
 
   $$("#modeSwitch button").forEach((button) => {
     const active = button.dataset.mode === state.mode;
@@ -529,6 +967,66 @@ function syncControls() {
     button.classList.toggle("selected", active);
     button.setAttribute("aria-pressed", String(active));
   });
+}
+
+function updateWorkspaceHeader() {
+  document.body.dataset.workspace = state.workspace;
+  $$("#workspaceSwitch button").forEach((button) => {
+    const active = button.dataset.workspace === state.workspace;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+
+  if (state.workspace === "redactor") {
+    $("#documentTitle").textContent = redactorUi.title || "图片脱敏";
+    saveText.textContent = redactorUi.hasImage ? "本机处理" : "等待图片";
+    saveState.classList.remove("saving", "error");
+    resetButton.title = "移除当前图片和遮罩";
+    resetButton.querySelector("span").textContent = "清空";
+    exportButton.querySelector("span").textContent = "导出脱敏图";
+    exportButton.disabled = !redactorUi.hasImage || !redactor?.hasImage();
+  } else {
+    $("#documentTitle").textContent = documentTitle();
+    resetButton.title = state.contentMode === "html" ? "清空 HTML 内容" : "恢复示例内容";
+    resetButton.querySelector("span").textContent = "重置";
+    exportButton.querySelector("span").textContent = "导出长图";
+    exportButton.disabled = false;
+    setSaveStatus("saved");
+  }
+}
+
+function restoreExportButton() {
+  const redactorActive = state.workspace === "redactor";
+  exportButton.classList.remove("loading");
+  exportButton.disabled = redactorActive && !redactor.hasImage();
+  exportButton.innerHTML = redactorActive
+    ? '<i data-lucide="download"></i><span>导出脱敏图</span>'
+    : '<i data-lucide="download"></i><span>导出长图</span>';
+  hydrateIcons();
+}
+
+function setWorkspace(workspace, persist = true) {
+  state.workspace = workspaces.has(workspace) ? workspace : "writer";
+  $("#studio").hidden = state.workspace !== "writer";
+  redactorWorkspace.hidden = state.workspace !== "redactor";
+  updateWorkspaceHeader();
+  if (state.workspace === "writer") {
+    requestAnimationFrame(updatePreviewMetrics);
+  }
+  if (persist) schedulePersist();
+}
+
+function setContentMode(mode, persist = true) {
+  state.contentMode = contentModes.has(mode) ? mode : "markdown";
+  editor.value = currentSource();
+  render();
+  if (persist) schedulePersist();
+}
+
+function setHtmlStyleMode(mode, persist = true) {
+  state.htmlStyleMode = htmlStyleModes.has(mode) ? mode : "preserve";
+  render();
+  if (persist) schedulePersist();
 }
 
 function applyEditorWidth(value, persist = false) {
@@ -576,13 +1074,15 @@ function updatePreviewMetrics() {
 
 function renderContent() {
   renderFrame = 0;
-  const raw = md.render(state.markdown);
-  const clean = DOMPurify.sanitize(raw, {
-    USE_PROFILES: { html: true },
-    ADD_ATTR: ["target", "rel", "checked", "disabled"]
-  });
+  const clean = renderCurrentContent();
+  const rendered = clean && shouldUseChatGptStyles()
+    ? `<div class="chatgpt-html">${clean}</div>`
+    : clean;
+  const emptyMessage = state.contentMode === "html"
+    ? "粘贴 GPT 回答的 HTML 源码"
+    : "开始输入 Markdown";
 
-  previewContent.innerHTML = clean || '<p class="empty-preview">开始输入 Markdown</p>';
+  previewContent.innerHTML = rendered || `<p class="empty-preview">${emptyMessage}</p>`;
   $$("a", previewContent).forEach((link) => {
     link.setAttribute("target", "_blank");
     link.setAttribute("rel", "noreferrer noopener");
@@ -720,8 +1220,14 @@ function setZoom(next) {
 
 async function readMarkdownFile(file) {
   const text = await file.text();
+  if (/\.html?$/i.test(file.name) || file.type === "text/html") {
+    state.contentMode = "html";
+    state.html = text;
+  } else {
+    state.contentMode = "markdown";
+    state.markdown = text;
+  }
   editor.value = text;
-  state.markdown = text;
   render();
   setMobileView("editor");
   toast(`已导入 ${file.name}`, "success");
@@ -748,7 +1254,11 @@ async function insertImageFiles(files) {
     }
     const dataUrl = await fileToDataUrl(file);
     const alt = file.name.replace(/\.[^.]+$/, "") || "图片";
-    snippets.push(`![${alt}](${dataUrl})`);
+    snippets.push(
+      state.contentMode === "html"
+        ? `<img src="${dataUrl}" alt="${escapeHtml(alt)}">`
+        : `![${alt}](${dataUrl})`
+    );
   }
 
   if (snippets.length) {
@@ -933,10 +1443,10 @@ async function exportInBrowser() {
   const viewport = document.createElement("div");
   viewport.className = "client-export-viewport";
   const exportPage = document.createElement("div");
-  const content = DOMPurify.sanitize(md.render(state.markdown), {
-    USE_PROFILES: { html: true },
-    ADD_ATTR: ["target", "rel", "checked", "disabled"]
-  });
+  const content = renderCurrentContent();
+  const renderedContent = content && shouldUseChatGptStyles()
+    ? `<div class="chatgpt-html">${content}</div>`
+    : content;
 
   exportPage.className = `article client-export-page theme-${state.theme}`;
   const layoutWidth = currentRenderWidth();
@@ -944,7 +1454,9 @@ async function exportInBrowser() {
   exportPage.style.setProperty("--font-size", `${state.fontSize}px`);
   exportPage.style.setProperty("--line-height", state.lineHeight);
   exportPage.style.setProperty("--paragraph-gap", `${state.paragraphGap}px`);
-  exportPage.innerHTML = content || '<p class="empty-preview">开始输入 Markdown</p>';
+  exportPage.innerHTML =
+    renderedContent ||
+    `<p class="empty-preview">${state.contentMode === "html" ? "粘贴 GPT 回答的 HTML 源码" : "开始输入 Markdown"}</p>`;
   viewport.style.width = `${layoutWidth}px`;
   viewport.appendChild(exportPage);
   document.body.appendChild(viewport);
@@ -1033,7 +1545,7 @@ async function exportInBrowser() {
 }
 
 editor.addEventListener("input", () => {
-  state.markdown = editor.value;
+  setCurrentSource(editor.value);
   render();
 });
 
@@ -1046,13 +1558,13 @@ editor.addEventListener("keydown", (event) => {
 
   if (!(event.metaKey || event.ctrlKey)) return;
   const key = event.key.toLowerCase();
-  if (key === "b") {
+  if (state.contentMode === "markdown" && key === "b") {
     event.preventDefault();
     applyFormat("bold");
-  } else if (key === "i") {
+  } else if (state.contentMode === "markdown" && key === "i") {
     event.preventDefault();
     applyFormat("italic");
-  } else if (key === "k") {
+  } else if (state.contentMode === "markdown" && key === "k") {
     event.preventDefault();
     applyFormat("link");
   } else if (key === "s") {
@@ -1087,29 +1599,61 @@ $("#imageInput").addEventListener("change", async (event) => {
 
 $("#copyBtn").addEventListener("click", async () => {
   try {
-    await navigator.clipboard.writeText(state.markdown);
-    toast("Markdown 已复制", "success");
+    await navigator.clipboard.writeText(currentSource());
+    toast(`${state.contentMode === "html" ? "HTML" : "Markdown"} 已复制`, "success");
   } catch {
     toast("无法访问剪贴板", "error");
   }
 });
 
 $("#clearBtn").addEventListener("click", () => {
-  if (!state.markdown.trim()) return;
-  if (!window.confirm("清空当前 Markdown 内容？此操作无法撤销。")) return;
+  if (!currentSource().trim()) return;
+  const sourceName = state.contentMode === "html" ? "HTML" : "Markdown";
+  if (!window.confirm(`清空当前 ${sourceName} 内容？此操作无法撤销。`)) return;
   editor.value = "";
-  state.markdown = "";
+  setCurrentSource("");
   render();
   editor.focus();
   toast("内容已清空", "success");
 });
 
 $("#resetBtn").addEventListener("click", () => {
+  if (state.workspace === "redactor") {
+    if (!redactor.hasImage()) return;
+    if (!window.confirm("移除当前图片和所有遮罩？")) return;
+    redactor.reset();
+    toast("已移除当前图片", "success");
+    return;
+  }
+  if (state.contentMode === "html") {
+    if (!state.html.trim()) return;
+    if (!window.confirm("清空当前 HTML 内容？此操作无法撤销。")) return;
+    state.html = "";
+    editor.value = "";
+    render();
+    toast("HTML 内容已清空", "success");
+    return;
+  }
   if (!window.confirm("恢复示例内容？当前编辑内容会被替换。")) return;
   editor.value = sample;
   state.markdown = sample;
   render();
   toast("已恢复示例内容", "success");
+});
+
+$("#workspaceSwitch").addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-workspace]");
+  if (button) setWorkspace(button.dataset.workspace);
+});
+
+$("#contentModeSwitch").addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-content-mode]");
+  if (button) setContentMode(button.dataset.contentMode);
+});
+
+$("#htmlStyleSwitch").addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-html-style]");
+  if (button) setHtmlStyleMode(button.dataset.htmlStyle);
 });
 
 $("#modeSwitch").addEventListener("click", (event) => {
@@ -1283,16 +1827,43 @@ window.addEventListener("drop", async (event) => {
 
   const files = [...(event.dataTransfer?.files || [])];
   if (!files.length) return;
-  const markdownFile = files.find((file) => /\.(md|markdown|txt)$/i.test(file.name));
-  if (markdownFile) {
-    await readMarkdownFile(markdownFile);
+  if (state.workspace === "redactor") {
+    await redactor.loadFiles(files);
+    return;
+  }
+
+  const sourceFile = files.find((file) => /\.(md|markdown|txt|html|htm)$/i.test(file.name));
+  if (sourceFile) {
+    await readMarkdownFile(sourceFile);
     return;
   }
   await insertImageFiles(files);
 });
 
 $("#exportBtn").addEventListener("click", async () => {
-  if (!state.markdown.trim()) {
+  if (state.workspace === "redactor") {
+    if (!redactor.hasImage()) {
+      toast("请先上传图片", "error");
+      return;
+    }
+
+    exportButton.disabled = true;
+    exportButton.classList.add("loading");
+    exportButton.innerHTML = '<i data-lucide="loader-circle"></i><span>正在导出</span>';
+    hydrateIcons();
+
+    try {
+      const result = await redactor.exportImage();
+      toast(`脱敏图片已导出（${result.width} × ${result.height}）`, "success");
+    } catch (error) {
+      toast(error.message || "图片导出失败", "error");
+    } finally {
+      restoreExportButton();
+    }
+    return;
+  }
+
+  if (!currentSource().trim()) {
     toast("请先输入内容", "error");
     return;
   }
@@ -1311,6 +1882,9 @@ $("#exportBtn").addEventListener("click", async () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           markdown: state.markdown,
+          html: state.html,
+          contentType: state.contentMode,
+          htmlStyleMode: state.htmlStyleMode,
           title: documentTitle(),
           theme: state.theme,
           fontSize: state.fontSize,
@@ -1347,10 +1921,7 @@ $("#exportBtn").addEventListener("click", async () => {
   } catch (error) {
     toast(error.message || "导出失败", "error");
   } finally {
-    exportButton.disabled = false;
-    exportButton.classList.remove("loading");
-    exportButton.innerHTML = '<i data-lucide="download"></i><span>导出长图</span>';
-    hydrateIcons();
+    restoreExportButton();
   }
 });
 
@@ -1364,5 +1935,7 @@ window.addEventListener("resize", () => {
 });
 
 applyEditorWidth(state.editorWidth);
+setWorkspace(state.workspace, false);
+setContentMode(state.contentMode, false);
 renderContent();
 setSaveStatus("saved");

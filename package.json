@@ -14,6 +14,7 @@
     "server": "node server/index.js",
     "vite": "vite --host 127.0.0.1",
     "build": "vite build",
+    "test:features": "node --test tests/feature-smoke.mjs",
     "deploy": "VITE_BASE_PATH=/longscroll/ npm run build && gh-pages -d dist --dotfiles",
     "start": "node server/index.js"
   },

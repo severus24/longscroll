@@ -4,16 +4,24 @@ import taskLists from "markdown-it-task-lists";
 import sanitizeHtml from "sanitize-html";
 import { chromium } from "playwright";
 import sharp from "sharp";
-import { existsSync, readFileSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { existsSync, readFileSync, promises as fs } from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
 const distDir = path.join(rootDir, "dist");
 const articleCss = readFileSync(path.join(rootDir, "src/article.css"), "utf8");
+const chatgptCss = readFileSync(path.join(rootDir, "src/chatgpt.css"), "utf8");
+const ocrScript = path.join(__dirname, "ocr.swift");
+const execFileAsync = promisify(execFile);
 const app = express();
 const PORT = Number(process.env.LONGSHOT_API_PORT) || 4174;
+const MAX_IMAGE_BYTES = 30 * 1024 * 1024;
+const SAFE_STYLE_VALUE = /^(?!.*(?:url\s*\(|expression\s*\(|javascript:|@import|behavior\s*:|-moz-binding)).+$/i;
 
 app.use(express.json({ limit: "60mb" }));
 
@@ -47,8 +55,109 @@ const allowedAttributes = {
   ul: ["class"],
   li: ["class"],
   label: ["class", "for"],
-  th: ["colspan", "rowspan", "align"],
+  th: ["colspan", "rowspan", "align", "scope"],
   td: ["colspan", "rowspan", "align"]
+};
+
+const preservedHtmlAttributes = {
+  ...allowedAttributes,
+  "*": ["class", "style", "data-*"]
+};
+
+const allowedInlineStyles = {
+  "*": {
+    "--markdown-link-color": [SAFE_STYLE_VALUE],
+    "--puik-portal-zoom": [SAFE_STYLE_VALUE],
+    "--color-border": [SAFE_STYLE_VALUE],
+    "--color-border-subtle": [SAFE_STYLE_VALUE],
+    "--color-text-secondary": [SAFE_STYLE_VALUE],
+    "--color-surface-secondary": [SAFE_STYLE_VALUE],
+    "--color-surface-tertiary": [SAFE_STYLE_VALUE],
+    "--color-background-info-surface": [SAFE_STYLE_VALUE],
+    "--theme-user-msg-bg": [SAFE_STYLE_VALUE],
+    "--dil-radius-md": [SAFE_STYLE_VALUE],
+    "--dil-radius-lg": [SAFE_STYLE_VALUE],
+    "--dil-radius-xl": [SAFE_STYLE_VALUE],
+    "--dil-image-loading-light-bg": [SAFE_STYLE_VALUE],
+    "--w-box-gutter-block-end": [SAFE_STYLE_VALUE],
+    "--w-box-gutter-block-start": [SAFE_STYLE_VALUE],
+    "--w-box-gutter-inline-end": [SAFE_STYLE_VALUE],
+    "--w-box-gutter-inline-start": [SAFE_STYLE_VALUE],
+    "--spacing": [SAFE_STYLE_VALUE],
+    "--divider-color": [SAFE_STYLE_VALUE],
+    "--divider-size": [SAFE_STYLE_VALUE],
+    "--smoothing-background-color": [SAFE_STYLE_VALUE],
+    "--loading-block-duration": [SAFE_STYLE_VALUE],
+    "--d-list-row-gap": [SAFE_STYLE_VALUE],
+    "--gray-400": [SAFE_STYLE_VALUE],
+    color: [SAFE_STYLE_VALUE],
+    background: [SAFE_STYLE_VALUE],
+    "background-color": [SAFE_STYLE_VALUE],
+    font: [SAFE_STYLE_VALUE],
+    "font-size": [SAFE_STYLE_VALUE],
+    "font-weight": [SAFE_STYLE_VALUE],
+    "font-style": [SAFE_STYLE_VALUE],
+    "line-height": [SAFE_STYLE_VALUE],
+    "letter-spacing": [SAFE_STYLE_VALUE],
+    "text-align": [SAFE_STYLE_VALUE],
+    "text-decoration": [SAFE_STYLE_VALUE],
+    "text-transform": [SAFE_STYLE_VALUE],
+    "white-space": [SAFE_STYLE_VALUE],
+    margin: [SAFE_STYLE_VALUE],
+    "margin-top": [SAFE_STYLE_VALUE],
+    "margin-right": [SAFE_STYLE_VALUE],
+    "margin-bottom": [SAFE_STYLE_VALUE],
+    "margin-left": [SAFE_STYLE_VALUE],
+    padding: [SAFE_STYLE_VALUE],
+    "padding-top": [SAFE_STYLE_VALUE],
+    "padding-right": [SAFE_STYLE_VALUE],
+    "padding-bottom": [SAFE_STYLE_VALUE],
+    "padding-left": [SAFE_STYLE_VALUE],
+    border: [SAFE_STYLE_VALUE],
+    "border-color": [SAFE_STYLE_VALUE],
+    "border-style": [SAFE_STYLE_VALUE],
+    "border-width": [SAFE_STYLE_VALUE],
+    "border-radius": [SAFE_STYLE_VALUE],
+    "border-left": [SAFE_STYLE_VALUE],
+    "border-top": [SAFE_STYLE_VALUE],
+    "border-right": [SAFE_STYLE_VALUE],
+    "border-bottom": [SAFE_STYLE_VALUE],
+    display: [SAFE_STYLE_VALUE],
+    gap: [SAFE_STYLE_VALUE],
+    width: [SAFE_STYLE_VALUE],
+    "min-width": [SAFE_STYLE_VALUE],
+    "max-width": [SAFE_STYLE_VALUE],
+    height: [SAFE_STYLE_VALUE],
+    "min-height": [SAFE_STYLE_VALUE],
+    "max-height": [SAFE_STYLE_VALUE],
+    "overflow-x": [SAFE_STYLE_VALUE],
+    overflow: [SAFE_STYLE_VALUE],
+    "vertical-align": [SAFE_STYLE_VALUE],
+    "padding-block": [SAFE_STYLE_VALUE],
+    "padding-block-start": [SAFE_STYLE_VALUE],
+    "padding-block-end": [SAFE_STYLE_VALUE],
+    "padding-inline": [SAFE_STYLE_VALUE],
+    "padding-inline-start": [SAFE_STYLE_VALUE],
+    "padding-inline-end": [SAFE_STYLE_VALUE],
+    "margin-block": [SAFE_STYLE_VALUE],
+    "margin-block-start": [SAFE_STYLE_VALUE],
+    "margin-block-end": [SAFE_STYLE_VALUE],
+    "margin-inline": [SAFE_STYLE_VALUE],
+    "margin-inline-start": [SAFE_STYLE_VALUE],
+    "margin-inline-end": [SAFE_STYLE_VALUE],
+    "aspect-ratio": [SAFE_STYLE_VALUE],
+    flex: [SAFE_STYLE_VALUE],
+    "flex-grow": [SAFE_STYLE_VALUE],
+    "flex-shrink": [SAFE_STYLE_VALUE],
+    "flex-basis": [SAFE_STYLE_VALUE],
+    "object-fit": [SAFE_STYLE_VALUE],
+    "object-position": [SAFE_STYLE_VALUE],
+    "table-layout": [SAFE_STYLE_VALUE],
+    "border-collapse": [SAFE_STYLE_VALUE],
+    "border-spacing": [SAFE_STYLE_VALUE],
+    "list-style": [SAFE_STYLE_VALUE],
+    "list-style-type": [SAFE_STYLE_VALUE]
+  }
 };
 
 const palettes = {
@@ -98,8 +207,71 @@ function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
 }
 
+function extractHtmlBody(html) {
+  const source = String(html || "");
+  const match = source.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+  return match ? match[1] : source;
+}
+
+function isChatGptHtmlSource(value) {
+  return /data-markdown-text-style=["']assistant-message["']|data-d-component=["']title["']/i.test(
+    String(value || "")
+  );
+}
+
+function chatgptExclusiveFilter(frame) {
+  if (frame.tag === "button") return true;
+  const attributes = frame.attribs || {};
+  if (
+    attributes["data-d-image-loading"] !== undefined ||
+    attributes["data-d-component"] === "pressable" ||
+    attributes["data-d-component"] === "popover-trigger" ||
+    attributes["aria-hidden"] === "true" ||
+    attributes.hidden !== undefined
+  ) {
+    return true;
+  }
+  const classes = String(attributes.class || "").split(/\s+/);
+  return classes.some((name) =>
+    ["qQKacKL6", "TDEhyb5K", "sw1xXdtI", "oCs05XOp", "lGemzxn0"].includes(name)
+  );
+}
+
+function renderContent({
+  markdown = "",
+  html = "",
+  contentType = "markdown",
+  htmlStyleMode = "theme"
+}) {
+  if (contentType === "html") {
+    const preserveStyles = htmlStyleMode === "preserve";
+    const source = extractHtmlBody(html);
+    const chatgpt = preserveStyles && isChatGptHtmlSource(source);
+    const content = sanitizeHtml(source, {
+      allowedTags,
+      allowedAttributes: preserveStyles ? preservedHtmlAttributes : allowedAttributes,
+      allowedSchemes: ["http", "https", "mailto", "data"],
+      allowedStyles: preserveStyles ? allowedInlineStyles : {},
+      exclusiveFilter: preserveStyles ? chatgptExclusiveFilter : undefined,
+      disallowedTagsMode: "discard"
+    });
+    return chatgpt ? `<div class="chatgpt-html">${content}</div>` : content;
+  }
+
+  const rendered = md.render(String(markdown || ""));
+  return sanitizeHtml(rendered, {
+    allowedTags,
+    allowedAttributes,
+    allowedSchemes: ["http", "https", "mailto", "data"],
+    disallowedTagsMode: "discard"
+  });
+}
+
 function buildDocument({
   markdown,
+  html,
+  contentType,
+  htmlStyleMode,
   title,
   theme = "dark",
   fontSize = 16,
@@ -107,13 +279,13 @@ function buildDocument({
   paragraphGap = 22,
   renderWidth = 440
 }) {
-  const rendered = md.render(String(markdown || ""));
-  const content = sanitizeHtml(rendered, {
-    allowedTags,
-    allowedAttributes,
-    allowedSchemes: ["http", "https", "mailto", "data"],
-    disallowedTagsMode: "discard"
+  const content = renderContent({
+    markdown,
+    html,
+    contentType,
+    htmlStyleMode
   });
+  const includeChatGptCss = content.includes('class="chatgpt-html"');
   const palette = palettes[theme] || palettes.dark;
   const safeTitle = escapeHtml(title || "未命名长图");
   const size = clamp(Number(fontSize) || 16, 13, 22);
@@ -144,16 +316,148 @@ function buildDocument({
       body{width:${layoutWidth}px;overflow-x:hidden}
       .article{width:${layoutWidth}px;min-height:100vh;margin:0 auto;padding:32px 20px 64px}
       ${articleCss}
+      ${includeChatGptCss ? chatgptCss : ""}
     </style>
   </head>
-  <body>
+  <body class="theme-${theme}">
     <main class="article">${content}</main>
   </body>
 </html>`;
 }
 
+function parseImageDataUrl(value) {
+  const match = String(value || "").match(/^data:(image\/(?:png|jpeg|jpg|webp));base64,([\s\S]+)$/);
+  if (!match) return null;
+  const buffer = Buffer.from(match[2], "base64");
+  const extension = match[1] === "image/png"
+    ? ".png"
+    : match[1] === "image/webp"
+      ? ".webp"
+      : ".jpg";
+  return { buffer, extension };
+}
+
+function safeFilename(title, extension) {
+  const name = String(title || "longshot")
+    .replace(/[\\/:*?"<>|]/g, "_")
+    .slice(0, 60);
+  return `attachment; filename*=UTF-8''${encodeURIComponent(name)}.${extension}`;
+}
+
 app.get("/api/health", (_request, response) => {
   response.json({ ok: true });
+});
+
+app.post("/api/ocr", async (request, response) => {
+  let tempDir;
+
+  try {
+    if (process.platform !== "darwin") {
+      response.status(501).json({ error: "本机 OCR 当前仅支持 macOS。" });
+      return;
+    }
+
+    const parsed = parseImageDataUrl(request.body?.image);
+    if (!parsed || parsed.buffer.length === 0) {
+      response.status(400).json({ error: "没有收到可识别的图片。" });
+      return;
+    }
+    if (parsed.buffer.length > MAX_IMAGE_BYTES) {
+      response.status(413).json({ error: "图片超过 30 MB，无法进行文字识别。" });
+      return;
+    }
+
+    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "longscroll-ocr-"));
+    const imagePath = path.join(tempDir, `source${parsed.extension}`);
+    await fs.writeFile(imagePath, parsed.buffer);
+
+    const swiftPath = process.env.LONGSHOT_SWIFT_PATH || "/usr/bin/swift";
+    const { stdout } = await execFileAsync(swiftPath, [ocrScript, imagePath], {
+      maxBuffer: 12 * 1024 * 1024,
+      timeout: 90_000
+    });
+    response.type("application/json").send(stdout);
+  } catch (error) {
+    console.error(error);
+    response.status(500).json({
+      error: `文字识别失败：${error?.stderr?.toString().trim() || error?.message || "未知错误"}`
+    });
+  } finally {
+    if (tempDir) await fs.rm(tempDir, { recursive: true, force: true }).catch(() => {});
+  }
+});
+
+app.post("/api/redact-image", async (request, response) => {
+  try {
+    const parsed = parseImageDataUrl(request.body?.image);
+    if (!parsed || parsed.buffer.length === 0) {
+      response.status(400).json({ error: "没有可导出的图片。" });
+      return;
+    }
+    if (parsed.buffer.length > MAX_IMAGE_BYTES) {
+      response.status(413).json({ error: "图片超过 30 MB，无法导出。" });
+      return;
+    }
+
+    const format = request.body?.format === "jpg" ? "jpg" : "png";
+    const metadata = await sharp(parsed.buffer).metadata();
+    const orientation = Number(metadata.orientation) || 1;
+    const rotated = orientation >= 5 && orientation <= 8;
+    const orientedWidth = rotated ? metadata.height : metadata.width;
+    const orientedHeight = rotated ? metadata.width : metadata.height;
+    if (!orientedWidth || !orientedHeight) {
+      response.status(400).json({ error: "图片尺寸无效。" });
+      return;
+    }
+
+    let scale = 1;
+    const maxDimension = Math.max(orientedWidth, orientedHeight);
+    if (format === "jpg" && maxDimension > 65_000) {
+      scale = 65_000 / maxDimension;
+    }
+    const targetWidth = Math.max(1, Math.round(orientedWidth * scale));
+    const targetHeight = Math.max(1, Math.round(orientedHeight * scale));
+    const masks = Array.isArray(request.body?.masks)
+      ? request.body.masks.slice(0, 1_000)
+      : [];
+    const rects = masks.map((mask) => {
+      const x = clamp(Number(mask?.x) || 0, 0, 1) * targetWidth;
+      const y = clamp(Number(mask?.y) || 0, 0, 1) * targetHeight;
+      const width = clamp(Number(mask?.width) || 0, 0, 1) * targetWidth;
+      const height = clamp(Number(mask?.height) || 0, 0, 1) * targetHeight;
+      return `<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${width.toFixed(2)}" height="${height.toFixed(2)}" fill="#000"/>`;
+    }).join("");
+    const overlay = Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${targetWidth}" height="${targetHeight}" viewBox="0 0 ${targetWidth} ${targetHeight}">${rects}</svg>`
+    );
+
+    let pipeline = sharp(parsed.buffer).rotate();
+    if (scale !== 1) {
+      pipeline = pipeline.resize({
+        width: targetWidth,
+        height: targetHeight,
+        fit: "fill"
+      });
+    }
+    if (rects) {
+      pipeline = pipeline.composite([{ input: overlay, left: 0, top: 0 }]);
+    }
+
+    const output = format === "jpg"
+      ? await pipeline.jpeg({ quality: 94, mozjpeg: true }).toBuffer()
+      : await pipeline.png().toBuffer();
+    response.setHeader("Content-Type", format === "jpg" ? "image/jpeg" : "image/png");
+    response.setHeader(
+      "Content-Disposition",
+      safeFilename(request.body?.title || "redacted", format)
+    );
+    response.setHeader("X-Image-Width", String(targetWidth));
+    response.setHeader("X-Image-Height", String(targetHeight));
+    response.send(output);
+  } catch (error) {
+    console.error(error);
+    response.status(500).json({ error: `图片导出失败：${error?.message || "未知错误"}` });
+  }
 });
 
 app.post("/api/export", async (request, response) => {
@@ -162,6 +466,9 @@ app.post("/api/export", async (request, response) => {
   try {
     const {
       markdown = "",
+      html = "",
+      contentType = "markdown",
+      htmlStyleMode = "theme",
       title = "未命名长图",
       theme = "dark",
       fontSize = 16,
@@ -172,7 +479,7 @@ app.post("/api/export", async (request, response) => {
       renderWidth = 440
     } = request.body || {};
 
-    if (!String(markdown).trim()) {
+    if (!String(contentType === "html" ? html : markdown).trim()) {
       response.status(400).json({ error: "没有可导出的内容。" });
       return;
     }
@@ -181,8 +488,11 @@ app.post("/api/export", async (request, response) => {
     const layoutWidth = Math.round(
       clamp(isDevice ? 440 : Number(renderWidth) || 800, 320, 2400)
     );
-    const html = buildDocument({
+    const documentHtml = buildDocument({
       markdown,
+      html,
+      contentType,
+      htmlStyleMode,
       title,
       theme,
       fontSize,
@@ -211,7 +521,7 @@ app.post("/api/export", async (request, response) => {
     });
 
     const page = await context.newPage();
-    await page.setContent(html, { waitUntil: "networkidle", timeout: 45_000 });
+    await page.setContent(documentHtml, { waitUntil: "networkidle", timeout: 45_000 });
     await page.evaluate(async () => {
       if (document.fonts?.ready) await document.fonts.ready;
       const images = Array.from(document.images);
