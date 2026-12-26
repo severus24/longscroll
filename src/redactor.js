@@ -4,6 +4,40 @@ const MAX_OCR_TILE_HEIGHT = 2200;
 const MAX_OCR_TILES = 12;
 const OCR_TILE_OVERLAP = 140;
 
+let browserOcrWorkerPromise = null;
+let browserOcrProgressHandler = null;
+
+function browserOcrStatusText(message) {
+  const status = String(message?.status || "").toLowerCase();
+  const progress = Math.round(clamp(Number(message?.progress) || 0, 0, 1) * 100);
+  if (status.includes("recognizing text")) {
+    return `正在识别文字 ${progress}%`;
+  }
+  if (status.includes("loading language") || status.includes("initializing")) {
+    return `正在加载浏览器 OCR ${progress}%`;
+  }
+  if (status.includes("loading")) {
+    return "正在加载浏览器 OCR";
+  }
+  return progress > 0 ? `正在准备 OCR ${progress}%` : "正在准备浏览器 OCR";
+}
+
+async function getBrowserOcrWorker() {
+  if (!browserOcrWorkerPromise) {
+    browserOcrWorkerPromise = import("tesseract.js")
+      .then(({ createWorker }) =>
+        createWorker(["chi_sim", "eng"], 1, {
+          logger: (message) => browserOcrProgressHandler?.(message)
+        })
+      )
+      .catch((error) => {
+        browserOcrWorkerPromise = null;
+        throw error;
+      });
+  }
+  return browserOcrWorkerPromise;
+}
+
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
 }
@@ -96,6 +130,8 @@ function createOcrTiles(image) {
     tiles.push({
       index: tileIndex,
       dataUrl: canvas.toDataURL("image/png"),
+      width: outputWidth,
+      height: tileOutputHeight,
       yOffset,
       yScale,
       keepFrom: keepFromOutput / outputHeight,
@@ -170,12 +206,13 @@ export function initRedactor({
   };
 
   function setOcrStatus(status, message) {
+    const statusChanged = state.ocrStatus !== status;
     state.ocrStatus = status;
     state.ocrMessage = message;
     if (!refs.ocrStatus) return;
     refs.ocrStatus.dataset.state = status;
     refs.ocrStatus.querySelector("strong").textContent = message;
-    renderOcrList();
+    if (statusChanged || status !== "loading") renderOcrList();
   }
 
   function updateCounts() {
@@ -456,50 +493,148 @@ export function initRedactor({
     onImageChange?.(null);
   }
 
+  function appendTileTokens(collected, tokens, tile) {
+    for (const token of tokens) {
+      const y = tile.yOffset + token.y * tile.yScale;
+      const height = token.height * tile.yScale;
+      const centerY = y + height / 2;
+      if (centerY < tile.keepFrom || centerY > tile.keepTo) continue;
+      collected.push({
+        ...token,
+        y,
+        height,
+        line: `${tile.index}:${token.line}`,
+        lineText: token.lineText || token.text
+      });
+    }
+  }
+
+  async function recognizeWithServer(tiles, requestId) {
+    const collected = [];
+    for (let index = 0; index < tiles.length; index += 1) {
+      setOcrStatus(
+        "loading",
+        tiles.length > 1
+          ? `正在识别 ${index + 1} / ${tiles.length}`
+          : "正在识别文字"
+      );
+      const tile = tiles[index];
+      const response = await fetch("/api/ocr", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image: tile.dataUrl })
+      });
+      const contentType = response.headers.get("Content-Type") || "";
+      if (!response.ok) {
+        const data = contentType.includes("application/json")
+          ? await response.json().catch(() => ({}))
+          : {};
+        throw new Error(data.error || "本地 OCR 服务不可用");
+      }
+      const result = await response.json();
+      if (requestId !== state.ocrRequest) return null;
+      appendTileTokens(collected, result.tokens || [], tile);
+    }
+    return collected;
+  }
+
+  function browserTokensFromResult(result, tile) {
+    const tokens = [];
+    let lineIndex = 0;
+    for (const block of result?.data?.blocks || []) {
+      for (const paragraph of block.paragraphs || []) {
+        for (const line of paragraph.lines || []) {
+          const lineText = String(line.text || "").trim();
+          for (const word of line.words || []) {
+            const text = String(word.text || "").trim();
+            const box = word.bbox;
+            if (
+              !text ||
+              !box ||
+              box.x1 <= box.x0 ||
+              box.y1 <= box.y0 ||
+              !tile.width ||
+              !tile.height
+            ) {
+              continue;
+            }
+            tokens.push({
+              text,
+              x: box.x0 / tile.width,
+              y: box.y0 / tile.height,
+              width: (box.x1 - box.x0) / tile.width,
+              height: (box.y1 - box.y0) / tile.height,
+              line: `browser:${lineIndex}`,
+              lineText: lineText || text
+            });
+          }
+          lineIndex += 1;
+        }
+      }
+    }
+    return tokens;
+  }
+
+  async function recognizeInBrowser(tiles, requestId) {
+    const collected = [];
+    let activeTileIndex = 0;
+    browserOcrProgressHandler = (message) => {
+      if (requestId !== state.ocrRequest) return;
+      const status = browserOcrStatusText(message);
+      setOcrStatus(
+        "loading",
+        tiles.length > 1
+          ? `${status} · ${activeTileIndex + 1}/${tiles.length}`
+          : status
+      );
+    };
+
+    try {
+      setOcrStatus("loading", "正在加载浏览器 OCR");
+      const worker = await getBrowserOcrWorker();
+      for (let index = 0; index < tiles.length; index += 1) {
+        if (requestId !== state.ocrRequest) return null;
+        activeTileIndex = index;
+        setOcrStatus(
+          "loading",
+          tiles.length > 1
+            ? `浏览器 OCR ${index + 1} / ${tiles.length}`
+            : "浏览器 OCR 正在识别"
+        );
+        const tile = tiles[index];
+        const result = await worker.recognize(
+          tile.dataUrl,
+          {},
+          { blocks: true, text: true }
+        );
+        if (requestId !== state.ocrRequest) return null;
+        appendTileTokens(
+          collected,
+          browserTokensFromResult(result, tile),
+          tile
+        );
+      }
+      return collected;
+    } finally {
+      browserOcrProgressHandler = null;
+    }
+  }
+
   async function runOcr() {
     if (!state.image) return;
     const requestId = ++state.ocrRequest;
     const tiles = state.ocrTiles;
-    const collected = [];
+
     try {
-      for (let index = 0; index < tiles.length; index += 1) {
-        setOcrStatus(
-          "loading",
-          tiles.length > 1
-            ? `正在识别 ${index + 1} / ${tiles.length}`
-            : "正在识别文字"
-        );
-        const tile = tiles[index];
-        const response = await fetch("/api/ocr", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ image: tile.dataUrl })
-        });
-        const contentType = response.headers.get("Content-Type") || "";
-        if (!response.ok) {
-          const data = contentType.includes("application/json")
-            ? await response.json().catch(() => ({}))
-            : {};
-          throw new Error(data.error || "本机 OCR 不可用");
-        }
-        const result = await response.json();
+      let collected;
+      try {
+        collected = await recognizeWithServer(tiles, requestId);
+      } catch {
         if (requestId !== state.ocrRequest) return;
-        for (const token of result.tokens || []) {
-          const y = tile.yOffset + token.y * tile.yScale;
-          const height = token.height * tile.yScale;
-          const centerY = y + height / 2;
-          if (centerY < tile.keepFrom || centerY > tile.keepTo) continue;
-          collected.push({
-            ...token,
-            x: token.x,
-            y,
-            width: token.width,
-            height,
-            line: `${tile.index}:${token.line}`,
-            lineText: token.lineText || token.text
-          });
-        }
+        setOcrStatus("loading", "正在切换浏览器 OCR");
+        collected = await recognizeInBrowser(tiles, requestId);
       }
+      if (requestId !== state.ocrRequest || collected === null) return;
 
       state.tokens = collected.map((token, index) => ({
         ...token,
@@ -507,12 +642,14 @@ export function initRedactor({
       }));
       setOcrStatus(
         state.tokens.length ? "ready" : "empty",
-        state.tokens.length ? `已炸开 ${state.tokens.length} 个词块` : "未识别到文字，可手动框选"
+        state.tokens.length
+          ? `已炸开 ${state.tokens.length} 个词块`
+          : "未识别到文字，可手动框选"
       );
       renderOverlay();
-    } catch (error) {
+    } catch {
       if (requestId !== state.ocrRequest) return;
-      setOcrStatus("error", error.message || "识别失败");
+      setOcrStatus("error", "OCR 不可用，可直接使用“框选”");
     }
   }
 
