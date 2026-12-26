@@ -448,6 +448,73 @@ test("maps ChatGPT grids, checkboxes, and custom timeline markers", async () => 
   await context.close();
 });
 
+test("adds breathing room between ChatGPT image groups and following text", async () => {
+  const image = await sharp(
+    Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500"><rect width="100%" height="100%" fill="#4c84d1"/></svg>'
+    )
+  ).png().toBuffer();
+  const imageSrc = `data:image/png;base64,${image.toString("base64")}`;
+  const fixture = `
+    <div data-markdown-text-style="assistant-message">
+      <div data-dil-response="" data-d-direction="col">
+        <div data-d-component="row" data-d-direction="row" data-d-flex-in-row=""
+          style="flex: var(--w-box-flex-in-row, 0 0 auto); max-width: 768px; min-width: 0px; width: 100%;">
+          <div data-d-component="box" data-d-direction="col" style="max-width: 100%; min-width: 0px; width: 768px;">
+            <div>
+              <div data-d-component="grid" style="gap: 8px; grid-template-columns: repeat(3, minmax(0px, 1fr));">
+                <div data-d-component="grid-item" data-d-direction="col" style="--grid-item-column: span 3; --grid-item-row: auto;">
+                  <div data-d-component="row" data-d-direction="row" style="aspect-ratio: 363 / 200; width: 100%;">
+                    <div data-d-component="box" data-d-direction="col" data-d-clip="true"
+                      style="border-radius: 12px; height: 100%; width: 100%; overflow: hidden;">
+                      <div data-d-component="image" style="border-radius: 12px; height: 100%; width: 100%; overflow: hidden;">
+                        <img src="${imageSrc}" alt="图片组" style="height: 100%; width: 100%; object-fit: cover;">
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p data-d-component="text"><strong>主题：一场旅行的开始</strong></p>
+        <p data-d-component="text">建议时长：12—15 分钟。</p>
+      </div>
+    </div>`;
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const page = await context.newPage();
+  await page.goto(baseUrl, { waitUntil: "networkidle" });
+  await page.locator('#contentModeSwitch [data-content-mode="html"]').click();
+  await page.locator("#editor").fill(fixture);
+  await page.locator("#previewContent .chatgpt-html").waitFor({ timeout: 5_000 });
+  await page.waitForFunction(() => {
+    const image = document.querySelector("#previewContent .chatgpt-html img");
+    return image?.complete && image.naturalWidth > 0;
+  });
+
+  const metrics = await page.evaluate(() => {
+    const response = document.querySelector("#previewContent [data-dil-response]");
+    const text = [...response.querySelectorAll('[data-d-component="text"]')].find((item) =>
+      item.textContent.includes("主题：一场旅行的开始")
+    );
+    const imageGroup = text.previousElementSibling;
+    const groupRect = imageGroup.getBoundingClientRect();
+    const textRect = text.getBoundingClientRect();
+    return {
+      responseGap: getComputedStyle(response).gap,
+      groupMarginBottom: getComputedStyle(imageGroup).marginBottom,
+      gapPixels: Math.round(textRect.top - groupRect.bottom),
+      imageHeight: Math.round(imageGroup.querySelector("img").getBoundingClientRect().height)
+    };
+  });
+
+  assert.equal(metrics.responseGap, "16px");
+  assert.equal(metrics.groupMarginBottom, "12px");
+  assert.equal(metrics.gapPixels, 28);
+  assert.ok(metrics.imageHeight > 100);
+  await context.close();
+});
+
 test("auto-detects pasted ChatGPT HTML and enables original-style mode", async () => {
   const fixture = `
     <div data-markdown-text-style="assistant-message">

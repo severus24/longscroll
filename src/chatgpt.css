@@ -40,16 +40,34 @@
   display: block;
 }
 
-.chatgpt-html [data-d-response] {
+.chatgpt-html [data-d-response],
+.chatgpt-html [data-dil-response] {
   display: flex;
   flex-direction: column;
   gap: 16px;
   min-width: 0;
 }
 
-.chatgpt-html [data-d-response] > * {
+.chatgpt-html [data-d-response] > *,
+.chatgpt-html [data-dil-response] > * {
   margin-top: 0;
   margin-bottom: 0;
+}
+
+.chatgpt-html
+  [data-d-response]
+  > :is([data-d-component="row"], [data-d-component="grid"]):has(
+    [data-d-component="image"]
+  ):has(+ :is([data-d-component="text"], [data-d-component="title"])) {
+  margin-bottom: 12px;
+}
+
+.chatgpt-html
+  [data-dil-response]
+  > :is([data-d-component="row"], [data-d-component="grid"]):has(
+    [data-d-component="image"]
+  ):has(+ :is([data-d-component="text"], [data-d-component="title"])) {
+  margin-bottom: 12px;
 }
 
 .chatgpt-html [data-d-direction="col"] {
