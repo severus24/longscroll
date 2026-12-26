@@ -1,6 +1,6 @@
 # 长卷 LONGSCROLL
 
-**把 Markdown 与 GPT HTML，铺成一张长图；也能在本机给图片脱敏。**<br>
+**把 Markdown 与 GPT HTML 铺成一张长图，也能在本机给图片脱敏。**<br>
 **Turn Markdown and GPT HTML into polished long images, and redact images locally.**
 
 [在线体验 Live Demo](https://severus24.github.io/longscroll/) · [中文](#中文说明) · [English](#english)
@@ -9,30 +9,53 @@
 
 ## 中文说明
 
-长卷是一款本地优先的 Markdown 长图编辑器，把文档、笔记和 AI 对话排成适合手机阅读与分享的高清长图。
+长卷是一款本地优先的长图工具：既可以把 Markdown、GPT 回答的完整 HTML 排版成适合手机阅读的高清长图，也可以在浏览器里上传图片、识别文字并涂黑敏感区域后导出。
 
-桌面端左侧为实时阅读预览，右侧为 Markdown 编辑区；移动端会自动切换为“预览 / 编辑”双 Tab。
+桌面端顶部可以切换「长图」和「图片脱敏」两个工作区；移动端会自动适配窄屏布局。
 
-### 功能
+### 核心功能
+
+#### 长图排版
 
 - Markdown 实时预览与本地自动保存
-- 粘贴 GPT 回答的完整 HTML，直接套用长图主题或保留安全内联样式
-- 直接粘贴 ChatGPT DOM HTML 时自动识别并启用原样式，适配卡片、网格、checkbox、时间线、徽章、缩略图、表格、引用等组件
+- 支持 GFM 表格、任务列表、代码块和本地图片
+- `Markdown / GPT HTML` 内容模式切换
+- 粘贴 GPT 回答的完整 HTML，可直接套用当前主题或保留安全内联样式
+- 直接粘贴 ChatGPT DOM HTML 时自动识别并启用「保留样式」
+- 适配 ChatGPT 卡片、双列网格、徽章、缩略图、checkbox、自定义时间线、静态按钮、表格、引用、列表等组件
 - 适配 ChatGPT 代码块、Shiki 暗色高亮、行内代码与 KaTeX/MathML 公式
-- 图片脱敏工作台：上传或粘贴图片后，通过本机 OCR 点选词块或手动框选涂黑
-- 图片脱敏结果按原尺寸导出 PNG / JPEG，识别与导出均在本机完成
-- 可拖拽调整左右分栏，自动记住最近宽度
-- 导入 `.md`、`.markdown`、`.txt` 文件
-- 支持本地图片上传、粘贴和拖放
-- 支持 GFM 任务列表与复选框
-- 四套阅读主题
-- 字号、行高和段距调整
-- iPhone 16 Pro Max 模拟：`440 × 956` 视口，输出宽度 `1200 px`
+- 四套阅读主题、字号、行高和段距调整
+- iPhone 16 Pro Max 模拟：`440 × 956` 视口，默认输出宽度 `1200 px`
 - 固定模式支持 `320–2400 px` 自定义实时渲染宽度，高度自适应
-- PNG / JPEG 导出
-- 本地版使用 Playwright 截图，支持长内容分段拼接
-- 静态版使用浏览器端导出，无需后端服务
-- 桌面端与移动端响应式布局
+- PNG / JPEG 导出；超长 JPEG 会自动等比缩放到合法尺寸
+- 本地服务使用 Playwright 分段截图与 Sharp 拼接，支持超长文章
+- 静态站点使用浏览器端导出，无需后端服务
+
+#### 图片脱敏
+
+- 上传、粘贴或拖入 PNG / JPEG / WebP 图片
+- macOS Vision 本机 OCR，中文、英文和繁体中文自动识别
+- 长截图自动切片识别，并合并重叠区域的重复词块
+- 「点选」模式把识别文字炸成可点击词块，也支持「整行」涂黑
+- 「框选」模式可手动拖拽黑色遮罩
+- 支持缩放、撤销、清空遮罩和键盘 `Backspace / Delete` 撤销
+- 支持 PNG / JPEG 原尺寸导出
+- 图片、OCR 和脱敏导出均在本机完成，不上传到云端
+
+### 环境要求
+
+- Node.js 20.19 或更新版本
+- npm
+- macOS 与 Swift / Vision：本机 OCR 需要
+- Chromium：本地 Playwright 截图导出需要
+
+如果没有安装 Playwright Chromium，可以运行：
+
+```bash
+npx playwright install chromium
+```
+
+非 macOS 环境无法使用本机 OCR，但仍可以使用手动框选和脱敏导出。
 
 ### 本地启动
 
@@ -42,11 +65,15 @@ npx playwright install chromium
 npm run dev
 ```
 
-打开 `http://127.0.0.1:5173`。
+默认打开：
+
+```text
+http://127.0.0.1:5173
+```
 
 macOS 也可以先双击 `install.command`，再双击 `start.command`。启动脚本会自动选择空闲端口，并优先使用本机 Google Chrome。
 
-如需手动指定端口或浏览器：
+手动指定端口或浏览器：
 
 ```bash
 LONGSHOT_WEB_PORT=5183 \
@@ -54,6 +81,21 @@ LONGSHOT_API_PORT=4175 \
 LONGSHOT_CHROMIUM_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
 npm run dev
 ```
+
+### 功能测试
+
+```bash
+npm run test:features
+```
+
+当前测试覆盖 10 个场景，包括：
+
+- GPT HTML 文件导入和危险标签清理
+- ChatGPT 卡片、网格、checkbox、时间线和组件间距
+- ChatGPT 代码块、Shiki 高亮和 KaTeX/MathML 公式
+- 旧 ChatGPT HTML 状态的自动迁移
+- GPT HTML 与 Markdown 输出宽度一致
+- 图片脱敏、长截图 OCR 切片和整行涂黑
 
 ### 生产构建
 
@@ -64,33 +106,46 @@ npm start
 
 默认访问 `http://127.0.0.1:4174`。
 
-### 功能测试
-
-```bash
-npm run test:features
-```
-
-测试覆盖 GPT HTML 文件导入、样式净化与保留、长图导出一致性，以及长截图 OCR 切片和整行脱敏。
-
 ### GitHub Pages
 
 ```bash
 npm run deploy
 ```
 
-该命令会把静态站点发布到 `gh-pages` 分支。
+部署脚本会构建 `VITE_BASE_PATH=/longscroll/` 的静态资源并发布到 `gh-pages` 分支。
 
-GitHub Pages 无法运行 Node/Playwright 导出服务，因此线上版本会自动使用浏览器端高清长图导出。
-超长文章会按段渲染并流式合成为单个 PNG，避免浏览器画布高度限制；超长 JPEG 会自动回退为 PNG。
+GitHub Pages 运行的是纯静态版本，与本地版的差异如下：
+
+| 能力 | 本地版 | GitHub Pages |
+| --- | --- | --- |
+| Markdown / GPT HTML 长图 | 支持 | 支持 |
+| ChatGPT DOM 原样式 | 支持 | 支持 |
+| 浏览器端长图导出 | 作为回退方案 | 默认方案 |
+| Playwright 服务端导出 | 支持 | 不支持 |
+| 本机 Swift OCR | 支持 | 不支持 |
+| 手动框选图片脱敏 | 支持 | 支持 |
+| 脱敏图片导出 | 服务端 Sharp / 浏览器 Canvas | 浏览器 Canvas |
+
+线上版本不会上传图片；由于静态站点没有本机 OCR 服务，图片脱敏会自动提示改用「框选」。
 
 ### 项目结构
 
 ```text
 longscroll/
-├── doc/                 产品文档 / Product notes
-├── public/              静态资源 / Static assets
-├── server/              本地导出服务 / Local export server
-├── src/                 前端与文章样式 / Frontend and article styles
+├── doc/                  产品文档 / Product notes
+├── public/               静态资源 / Static assets
+├── server/
+│   ├── index.js          导出、OCR 与脱敏 API
+│   └── ocr.swift         macOS Vision OCR 脚本
+├── src/
+│   ├── main.js           长图工作区、HTML 模式与导出
+│   ├── redactor.js       图片脱敏工作台
+│   ├── chatgpt.css       ChatGPT HTML 组件兼容样式
+│   ├── article.css       长图文章排版
+│   ├── style.css         应用界面样式
+│   └── sample.js         示例 Markdown
+├── tests/
+│   └── feature-smoke.mjs 浏览器端到端回归测试
 ├── index.html
 ├── package.json
 ├── vite.config.js
@@ -98,32 +153,64 @@ longscroll/
 └── start.command
 ```
 
+### 安全与隐私
+
+- 所有内容处理均在本地浏览器或本机服务完成
+- HTML 导入会移除脚本、iframe、表单和事件属性
+- 内联样式只保留安全白名单，拦截 `url()`、`expression()`、`javascript:` 等值
+- 图片脱敏不会将图片上传到第三方服务
+
 ---
 
 ## English
 
-Longscroll is a local-first Markdown long-image editor. It turns documents, notes, and AI conversations into polished long images that are easy to read and share on mobile.
+Longscroll is a local-first long-image studio. It turns Markdown and full GPT HTML answers into polished mobile-friendly images, and also provides a local image-redaction workspace for masking sensitive content.
 
-The desktop layout places the live reading preview on the left and the Markdown editor on the right. On mobile, it switches to a two-tab “Preview / Editor” layout.
+Use the workspace switch in the top bar to move between **Long Image** and **Image Redaction**. The layout adapts to desktop and narrow mobile screens.
 
 ### Features
 
+#### Long Images
+
 - Live Markdown preview and local autosave
-- Paste GPT HTML and render it with the current long-image theme or safe inline styles
-- Local image redaction with OCR word selection and manual black-box drawing
-- Export redacted images at their original dimensions as PNG or JPEG
-- Resizable split view with saved width
-- Import `.md`, `.markdown`, and `.txt` files
-- Upload, paste, and drag local images
-- GFM task lists and checkboxes
-- Four reading themes
-- Adjustable font size, line height, and paragraph spacing
-- iPhone 16 Pro Max simulation with a `440 × 956` viewport and `1200 px` output
-- Custom fixed-mode render width from `320–2400 px`, with automatic height
-- PNG / JPEG export
-- Playwright-powered local capture with long-content chunking
-- Browser-side export for the static site, with no backend required
-- Responsive desktop and mobile layouts
+- GFM tables, task lists, code blocks, and local images
+- `Markdown / GPT HTML` content modes
+- Paste a complete GPT HTML answer and use either the active Longscroll theme or safe inline styles
+- Automatic detection of ChatGPT DOM HTML, with original-style rendering enabled by default
+- ChatGPT component support for cards, two-column grids, badges, thumbnails, checkboxes, timelines, buttons, tables, blockquotes, and lists
+- ChatGPT code-block, Shiki dark highlighting, inline-code, and KaTeX/MathML formula support
+- Four reading themes and adjustable font size, line height, and paragraph spacing
+- iPhone 16 Pro Max simulation: `440 × 956` viewport and `1200 px` default output width
+- Fixed mode with `320–2400 px` custom render width and automatic height
+- PNG / JPEG export, with automatic scaling for oversized JPEGs
+- Chunked Playwright capture and Sharp composition in the local server
+- Browser-side export for static hosting
+
+#### Image Redaction
+
+- Upload, paste, or drag PNG / JPEG / WebP images
+- Local macOS Vision OCR for Chinese, English, and traditional Chinese
+- Automatic OCR tiling for long screenshots with overlap de-duplication
+- Click recognized words or an entire line to create black masks
+- Draw manual black rectangles in box-selection mode
+- Zoom, undo, clear masks, and use `Backspace / Delete` to undo
+- Export redacted PNG / JPEG images at their original dimensions
+- Images and OCR results stay on the local machine
+
+### Requirements
+
+- Node.js 20.19 or newer
+- npm
+- macOS with Swift / Vision for local OCR
+- Chromium for Playwright-powered local export
+
+Install Chromium if needed:
+
+```bash
+npx playwright install chromium
+```
+
+On non-macOS systems, manual redaction remains available, but local Vision OCR is unavailable.
 
 ### Run Locally
 
@@ -137,7 +224,7 @@ Open `http://127.0.0.1:5173`.
 
 On macOS, you can also run `install.command` and then `start.command`. The launcher selects free ports automatically and prefers an installed Google Chrome.
 
-To specify ports or a browser manually:
+Manual port and browser configuration:
 
 ```bash
 LONGSHOT_WEB_PORT=5183 \
@@ -145,6 +232,14 @@ LONGSHOT_API_PORT=4175 \
 LONGSHOT_CHROMIUM_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
 npm run dev
 ```
+
+### Tests
+
+```bash
+npm run test:features
+```
+
+The smoke suite covers 10 scenarios, including GPT HTML import and sanitization, ChatGPT cards/grids/checklists/timelines, component spacing, code and math rendering, saved-state migration, output-width parity, OCR tiling, and whole-line redaction.
 
 ### Production Build
 
@@ -161,10 +256,33 @@ Open `http://127.0.0.1:4174` by default.
 npm run deploy
 ```
 
-This publishes the static site to the `gh-pages` branch.
+This builds with `VITE_BASE_PATH=/longscroll/` and publishes the static site to the `gh-pages` branch.
 
-GitHub Pages cannot run the Node/Playwright export service. The hosted version automatically uses the browser-side high-resolution image exporter instead.
-Very long articles are rendered in chunks and streamed into one PNG, avoiding browser canvas height limits. Oversized JPEG exports automatically fall back to PNG.
+The hosted static version supports Markdown and GPT HTML rendering, ChatGPT component styles, browser export, and manual redaction. It cannot run the local Express, Playwright, Sharp, or Swift/Vision OCR services.
+
+### Project Layout
+
+```text
+longscroll/
+├── server/index.js        Export, OCR, and image-redaction API
+├── server/ocr.swift       macOS Vision OCR entry point
+├── src/main.js            Long-image workspace and export
+├── src/redactor.js        Image-redaction workspace
+├── src/chatgpt.css        ChatGPT HTML compatibility styles
+├── src/article.css        Article typography
+├── src/style.css          Application UI
+├── tests/feature-smoke.mjs
+├── index.html
+├── package.json
+└── vite.config.js
+```
+
+### Privacy
+
+- All processing happens in the browser or in the local Node service
+- Imported HTML removes scripts, iframes, forms, and inline event handlers
+- Inline CSS is restricted to a safe allowlist
+- Image redaction does not upload images to third-party services
 
 ---
 
@@ -173,8 +291,10 @@ Very long articles are rendered in chunks and streamed into one PNG, avoiding br
 - Vite
 - Markdown-it
 - DOMPurify
+- sanitize-html
 - Lucide
 - Express
 - Playwright
 - Sharp
 - html-to-image
+- macOS Vision / Swift OCR
