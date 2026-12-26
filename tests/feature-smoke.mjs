@@ -138,7 +138,13 @@ test("imports a full GPT HTML file and applies the selected style mode", async (
   assert.equal(await preview.locator("script, style").count(), 0);
 
   await page.locator('#htmlStyleSwitch [data-html-style="preserve"]').click();
-  await page.locator('#previewContent p[style*="color"]').waitFor({ timeout: 5_000 });
+  await page.waitForFunction(
+    () => {
+      const paragraph = document.querySelector("#previewContent p");
+      return paragraph && getComputedStyle(paragraph).color === "rgb(233, 94, 63)";
+    },
+    { timeout: 5_000 }
+  );
   const paragraphStyle = await preview.locator("p").first().evaluate((element) => {
     const style = getComputedStyle(element);
     return {
@@ -335,6 +341,90 @@ test("auto-detects pasted ChatGPT HTML and enables original-style mode", async (
     await page.locator("#toast").textContent(),
     "已识别 ChatGPT HTML，并启用原样式适配"
   );
+  await context.close();
+});
+
+test("preserves ChatGPT code blocks, Shiki colors, and KaTeX MathML", async () => {
+  const fixture = `
+    <div data-markdown-text-style="assistant-message">
+      <div data-d-response="" data-d-direction="col">
+        <div data-d-component="code-block">
+          <div><span>python</span><button type="button">复制代码</button></div>
+          <pre><code class="language-python"><span class="line"><span style="--shiki-light:#cf222e;--shiki-dark:#ff7b72">const</span> value = 1;</span></code></pre>
+        </div>
+        <p data-d-component="text">行内代码：<code>const x = 1</code></p>
+        <div class="katex-display">
+          <span class="katex">
+            <span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>x</mi><mo>=</mo><mfrac><mn>1</mn><mn>2</mn></mfrac></mrow><annotation encoding="application/x-tex">x=\\frac{1}{2}</annotation></semantics></math></span>
+            <span class="katex-html" aria-hidden="true"><span>duplicate formula</span></span>
+          </span>
+        </div>
+      </div>
+    </div>`;
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const page = await context.newPage();
+  await page.goto(baseUrl, { waitUntil: "networkidle" });
+  await page.locator('#contentModeSwitch [data-content-mode="html"]').click();
+  await page.locator("#editor").fill(fixture);
+  await page.locator("#previewContent .chatgpt-html").waitFor({ timeout: 5_000 });
+
+  const result = await page.evaluate(() => {
+    const codeBlock = document.querySelector('#previewContent [data-d-component="code-block"]');
+    const pre = codeBlock.querySelector("pre");
+    const inlineCode = document.querySelector('#previewContent p code');
+    const shiki = codeBlock.querySelector('span[style*="--shiki-dark"]');
+    const math = document.querySelector("#previewContent math");
+    const mathRect = math.getBoundingClientRect();
+    return {
+      codeBlockRadius: getComputedStyle(codeBlock).borderRadius,
+      codeBlockOverflow: getComputedStyle(codeBlock).overflow,
+      preWhiteSpace: getComputedStyle(pre).whiteSpace,
+      preOverflowX: getComputedStyle(pre).overflowX,
+      preBackground: getComputedStyle(pre).backgroundColor,
+      inlineCodeBackground: getComputedStyle(inlineCode).backgroundColor,
+      inlineCodeRadius: getComputedStyle(inlineCode).borderRadius,
+      shikiColor: getComputedStyle(shiki).color,
+      katexVisualNodes: document.querySelectorAll("#previewContent .katex-html").length,
+      mathTags: document.querySelectorAll("#previewContent math").length,
+      mathVisible: mathRect.width > 0 && mathRect.height > 0
+    };
+  });
+
+  assert.deepEqual(result, {
+    codeBlockRadius: "12px",
+    codeBlockOverflow: "hidden",
+    preWhiteSpace: "pre",
+    preOverflowX: "auto",
+    preBackground: "rgb(13, 17, 23)",
+    inlineCodeBackground: "rgb(20, 20, 20)",
+    inlineCodeRadius: "5px",
+    shikiColor: "rgb(255, 123, 114)",
+    katexVisualNodes: 0,
+    mathTags: 1,
+    mathVisible: true
+  });
+
+  const exportResponse = await fetch(new URL("/api/export", baseUrl), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      contentType: "html",
+      html: fixture,
+      htmlStyleMode: "preserve",
+      title: "code-math-test",
+      theme: "dark",
+      fontSize: 16,
+      lineHeight: 1.75,
+      paragraphGap: 22,
+      mode: "device",
+      format: "png",
+      renderWidth: 440
+    })
+  });
+  assert.equal(exportResponse.status, 200);
+  const metadata = await sharp(Buffer.from(await exportResponse.arrayBuffer())).metadata();
+  assert.equal(metadata.width, 1200);
+  assert.ok((metadata.height || 0) > 1000);
   await context.close();
 });
 

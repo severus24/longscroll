@@ -322,6 +322,173 @@
   line-height: inherit;
 }
 
+.chatgpt-html pre {
+  max-width: 100%;
+  margin: 0;
+  padding: 14px 16px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  color: #e6edf3;
+  font-family: "SFMono-Regular", "Cascadia Code", Consolas, "Liberation Mono",
+    monospace;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre;
+  word-break: normal;
+  tab-size: 2;
+  background: #0d1117;
+  border: 1px solid #30363d;
+  border-radius: 12px;
+  scrollbar-color: #484f58 transparent;
+  scrollbar-width: thin;
+}
+
+.chatgpt-html pre code {
+  display: block;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  white-space: pre;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+.chatgpt-html pre code .line {
+  display: block;
+  min-height: 1.6em;
+}
+
+.chatgpt-html :not(pre) > code {
+  padding: 2px 5px;
+  color: var(--fg);
+  font-family: "SFMono-Regular", "Cascadia Code", Consolas, "Liberation Mono",
+    monospace;
+  font-size: 0.88em;
+  background: var(--color-surface-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: 5px;
+}
+
+.chatgpt-html [data-d-component="code-block"],
+[data-d-component="code"] {
+  margin: 0;
+  overflow: hidden;
+  background: #0d1117;
+  border: 1px solid #30363d;
+  border-radius: 12px;
+}
+
+.chatgpt-html [data-d-component="code-block"] > :first-child:not(pre),
+[data-d-component="code"] > :first-child:not(pre) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 36px;
+  padding: 0 12px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  background: #161b22;
+  border-bottom: 1px solid #30363d;
+}
+
+.chatgpt-html [data-d-component="code-block"] pre,
+[data-d-component="code"] pre {
+  border: 0;
+  border-radius: 0;
+}
+
+.chatgpt-html span[style*="--shiki-dark"],
+.chatgpt-html code [style*="--shiki-dark"] {
+  color: var(--shiki-dark);
+}
+
+.chatgpt-html .hljs-keyword,
+.chatgpt-html .hljs-built_in,
+.chatgpt-html .token.keyword,
+.chatgpt-html .token.atrule,
+.chatgpt-html .token.builtin {
+  color: #ff7b72;
+}
+
+.chatgpt-html .hljs-string,
+.chatgpt-html .hljs-regexp,
+.chatgpt-html .token.string,
+.chatgpt-html .token.regex {
+  color: #a5d6ff;
+}
+
+.chatgpt-html .hljs-number,
+.chatgpt-html .hljs-literal,
+.chatgpt-html .hljs-variable,
+.chatgpt-html .hljs-attr,
+.chatgpt-html .token.number,
+.chatgpt-html .token.boolean,
+.chatgpt-html .token.attr-name {
+  color: #79c0ff;
+}
+
+.chatgpt-html .hljs-comment,
+.chatgpt-html .token.comment {
+  color: #8b949e;
+  font-style: italic;
+}
+
+.chatgpt-html .hljs-title,
+.chatgpt-html .hljs-function,
+.chatgpt-html .token.function,
+.chatgpt-html .token.class-name {
+  color: #d2a8ff;
+}
+
+.chatgpt-html .katex-display,
+.chatgpt-html [data-d-component="math"][data-display="block"] {
+  display: block;
+  max-width: 100%;
+  margin: 14px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  text-align: center;
+  scrollbar-width: thin;
+}
+
+.chatgpt-html .katex,
+.chatgpt-html [data-d-component="math"] {
+  display: inline-block;
+  max-width: 100%;
+  font-size: 1.04em;
+  line-height: 1.2;
+  vertical-align: middle;
+}
+
+.chatgpt-html .katex-display .katex,
+.chatgpt-html [data-d-component="math"][data-display="block"] .katex {
+  display: inline-block;
+  min-width: max-content;
+}
+
+.chatgpt-html .katex-mathml {
+  position: static !important;
+  width: auto !important;
+  height: auto !important;
+  overflow: visible !important;
+  clip: auto !important;
+}
+
+.chatgpt-html .katex-html {
+  display: none !important;
+}
+
+.chatgpt-html math {
+  font-family: "STIX Two Math", "Cambria Math", "Times New Roman", serif;
+  font-size: 1.05em;
+  line-height: 1.2;
+}
+
+.chatgpt-html math[display="block"] {
+  margin: 0 auto;
+}
+
 .chatgpt-html [hidden],
 .chatgpt-html [aria-hidden="true"],
 .chatgpt-html [data-d-image-loading],

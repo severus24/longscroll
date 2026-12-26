@@ -96,6 +96,10 @@ const safeInlineStyleProperties = new Set([
   "--loading-block-duration",
   "--d-list-row-gap",
   "--gray-400",
+  "--shiki-light",
+  "--shiki-dark",
+  "--shiki-light-bg",
+  "--shiki-dark-bg",
   "color",
   "background",
   "background-color",
@@ -331,6 +335,7 @@ function sanitizeHtmlSource(value, preserveStyles = false) {
           "[data-d-image-loading]",
           "[aria-hidden='true']",
           "[hidden]",
+          ".katex-html",
           ".qQKacKL6",
           ".TDEhyb5K",
           ".sw1xXdtI",
@@ -356,7 +361,7 @@ function sanitizeHtmlSource(value, preserveStyles = false) {
   }
 
   const clean = DOMPurify.sanitize(parsed.body.innerHTML, {
-    USE_PROFILES: { html: true },
+    USE_PROFILES: { html: true, mathMl: true },
     FORBID_TAGS: [
       "style",
       "script",

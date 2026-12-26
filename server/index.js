@@ -43,7 +43,39 @@ const allowedTags = sanitizeHtml.defaults.allowedTags.concat([
   "del",
   "details",
   "summary",
-  "input"
+  "input",
+  "math",
+  "semantics",
+  "annotation",
+  "mrow",
+  "mfrac",
+  "msqrt",
+  "mroot",
+  "mstyle",
+  "merror",
+  "mpadded",
+  "mphantom",
+  "mfenced",
+  "menclose",
+  "msub",
+  "msup",
+  "msubsup",
+  "munder",
+  "mover",
+  "munderover",
+  "mmultiscripts",
+  "mprescripts",
+  "none",
+  "mi",
+  "mn",
+  "mo",
+  "mtext",
+  "mspace",
+  "ms",
+  "mtable",
+  "mtr",
+  "mtd",
+  "mlabeledtr"
 ]);
 
 const allowedAttributes = {
@@ -61,7 +93,47 @@ const allowedAttributes = {
 
 const preservedHtmlAttributes = {
   ...allowedAttributes,
-  "*": ["class", "style", "data-*"]
+  "*": [
+    "class",
+    "style",
+    "data-*",
+    "encoding",
+    "display",
+    "xmlns",
+    "mathvariant",
+    "stretchy",
+    "fence",
+    "separator",
+    "lspace",
+    "rspace",
+    "accent",
+    "accentunder",
+    "columnalign",
+    "columnspacing",
+    "columnlines",
+    "rowalign",
+    "rowspacing",
+    "rowlines",
+    "columnspan",
+    "rowspan",
+    "scriptlevel",
+    "displaystyle",
+    "movablelimits",
+    "symmetric",
+    "minsize",
+    "maxsize",
+    "largeop",
+    "linethickness",
+    "form",
+    "notation",
+    "width",
+    "height",
+    "depth",
+    "voffset",
+    "mathcolor",
+    "mathbackground",
+    "dir"
+  ]
 };
 
 const allowedInlineStyles = {
@@ -90,6 +162,10 @@ const allowedInlineStyles = {
     "--loading-block-duration": [SAFE_STYLE_VALUE],
     "--d-list-row-gap": [SAFE_STYLE_VALUE],
     "--gray-400": [SAFE_STYLE_VALUE],
+    "--shiki-light": [SAFE_STYLE_VALUE],
+    "--shiki-dark": [SAFE_STYLE_VALUE],
+    "--shiki-light-bg": [SAFE_STYLE_VALUE],
+    "--shiki-dark-bg": [SAFE_STYLE_VALUE],
     color: [SAFE_STYLE_VALUE],
     background: [SAFE_STYLE_VALUE],
     "background-color": [SAFE_STYLE_VALUE],
@@ -234,6 +310,7 @@ function chatgptExclusiveFilter(frame) {
   const classes = String(attributes.class || "").split(/\s+/);
   return classes.some((name) =>
     ["qQKacKL6", "TDEhyb5K", "sw1xXdtI", "oCs05XOp", "lGemzxn0"].includes(name)
+    || name === "katex-html"
   );
 }
 
