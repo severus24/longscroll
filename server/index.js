@@ -44,6 +44,7 @@ const allowedTags = sanitizeHtml.defaults.allowedTags.concat([
   "details",
   "summary",
   "input",
+  "label",
   "math",
   "semantics",
   "annotation",
@@ -84,6 +85,7 @@ const allowedAttributes = {
   img: ["src", "alt", "title", "width", "height"],
   code: ["class"],
   input: ["type", "checked", "disabled", "class"],
+  label: ["for", "class"],
   ul: ["class"],
   li: ["class"],
   label: ["class", "for"],
@@ -150,6 +152,7 @@ const allowedInlineStyles = {
     "--dil-radius-md": [SAFE_STYLE_VALUE],
     "--dil-radius-lg": [SAFE_STYLE_VALUE],
     "--dil-radius-xl": [SAFE_STYLE_VALUE],
+    "--dil-radius-2xl": [SAFE_STYLE_VALUE],
     "--dil-image-loading-light-bg": [SAFE_STYLE_VALUE],
     "--w-box-gutter-block-end": [SAFE_STYLE_VALUE],
     "--w-box-gutter-block-start": [SAFE_STYLE_VALUE],
@@ -162,6 +165,11 @@ const allowedInlineStyles = {
     "--loading-block-duration": [SAFE_STYLE_VALUE],
     "--d-list-row-gap": [SAFE_STYLE_VALUE],
     "--gray-400": [SAFE_STYLE_VALUE],
+    "--white": [SAFE_STYLE_VALUE],
+    "--color-text-prose": [SAFE_STYLE_VALUE],
+    "--w-box-flex-in-row": [SAFE_STYLE_VALUE],
+    "--grid-item-column": [SAFE_STYLE_VALUE],
+    "--grid-item-row": [SAFE_STYLE_VALUE],
     "--shiki-light": [SAFE_STYLE_VALUE],
     "--shiki-dark": [SAFE_STYLE_VALUE],
     "--shiki-light-bg": [SAFE_STYLE_VALUE],
@@ -194,6 +202,10 @@ const allowedInlineStyles = {
     "border-style": [SAFE_STYLE_VALUE],
     "border-width": [SAFE_STYLE_VALUE],
     "border-radius": [SAFE_STYLE_VALUE],
+    "border-start-start-radius": [SAFE_STYLE_VALUE],
+    "border-start-end-radius": [SAFE_STYLE_VALUE],
+    "border-end-start-radius": [SAFE_STYLE_VALUE],
+    "border-end-end-radius": [SAFE_STYLE_VALUE],
     "border-left": [SAFE_STYLE_VALUE],
     "border-top": [SAFE_STYLE_VALUE],
     "border-right": [SAFE_STYLE_VALUE],
@@ -231,6 +243,17 @@ const allowedInlineStyles = {
     "table-layout": [SAFE_STYLE_VALUE],
     "border-collapse": [SAFE_STYLE_VALUE],
     "border-spacing": [SAFE_STYLE_VALUE],
+    "grid-template-columns": [SAFE_STYLE_VALUE],
+    "grid-template-rows": [SAFE_STYLE_VALUE],
+    "grid-auto-flow": [SAFE_STYLE_VALUE],
+    "grid-auto-columns": [SAFE_STYLE_VALUE],
+    "grid-auto-rows": [SAFE_STYLE_VALUE],
+    "grid-column": [SAFE_STYLE_VALUE],
+    "grid-row": [SAFE_STYLE_VALUE],
+    "justify-items": [SAFE_STYLE_VALUE],
+    "align-items": [SAFE_STYLE_VALUE],
+    "font-variant-numeric": [SAFE_STYLE_VALUE],
+    "-webkit-line-clamp": [SAFE_STYLE_VALUE],
     "list-style": [SAFE_STYLE_VALUE],
     "list-style-type": [SAFE_STYLE_VALUE]
   }
@@ -295,14 +318,56 @@ function isChatGptHtmlSource(value) {
   );
 }
 
+function chatgptTransformTags(tagName, attributes) {
+  if (tagName !== "button") return { tagName, attribs: attributes };
+  const component = attributes["data-d-component"];
+  if (component === "checkbox") {
+    return {
+      tagName: "span",
+      attribs: {
+        class: "chatgpt-checkbox",
+        "data-d-component": "checkbox",
+        "data-state":
+          attributes["aria-checked"] === "true" ||
+          attributes["data-state"] === "checked"
+            ? "checked"
+            : "unchecked"
+      }
+    };
+  }
+  if (component === "button") {
+    const staticAttributes = {
+      class: "chatgpt-button",
+      "data-d-component": "button"
+    };
+    ["data-color", "data-variant", "data-size", "data-pill", "data-block"].forEach(
+      (name) => {
+        if (attributes[name] !== undefined) staticAttributes[name] = attributes[name];
+      }
+    );
+    return { tagName: "span", attribs: staticAttributes };
+  }
+  return {
+    tagName: "span",
+    attribs: {
+      class: "chatgpt-removed",
+      "data-d-component": component || ""
+    }
+  };
+}
+
 function chatgptExclusiveFilter(frame) {
-  if (frame.tag === "button") return true;
   const attributes = frame.attribs || {};
+  if (frame.tag === "button") {
+    const component = attributes["data-d-component"];
+    return component !== "checkbox" && component !== "button";
+  }
   if (
     attributes["data-d-image-loading"] !== undefined ||
     attributes["data-d-component"] === "pressable" ||
     attributes["data-d-component"] === "popover-trigger" ||
-    attributes["aria-hidden"] === "true" ||
+    (attributes["aria-hidden"] === "true" &&
+      attributes["data-d-marker"] === undefined) ||
     attributes.hidden !== undefined
   ) {
     return true;
@@ -330,6 +395,7 @@ function renderContent({
       allowedSchemes: ["http", "https", "mailto", "data"],
       allowedStyles: preserveStyles ? allowedInlineStyles : {},
       exclusiveFilter: preserveStyles ? chatgptExclusiveFilter : undefined,
+      transformTags: preserveStyles ? { button: chatgptTransformTags } : undefined,
       disallowedTagsMode: "discard"
     });
     return chatgpt ? `<div class="chatgpt-html">${content}</div>` : content;

@@ -146,23 +146,24 @@ test("imports a full GPT HTML file and applies the selected style mode", async (
   assert.ok(!sanitizedMarkup.includes("onerror"));
 
   await page.locator('#htmlStyleSwitch [data-html-style="preserve"]').click();
-  await page.waitForFunction(
+  const paragraphStyleHandle = await page.waitForFunction(
     () => {
       const paragraph = document.querySelector("#previewContent p");
-      return paragraph && getComputedStyle(paragraph).color === "rgb(233, 94, 63)";
+      if (!paragraph || getComputedStyle(paragraph).color !== "rgb(233, 94, 63)") {
+        return false;
+      }
+      const style = getComputedStyle(paragraph);
+      return {
+        color: style.color,
+        fontWeight: style.fontWeight,
+        paddingLeft: style.paddingLeft,
+        position: style.position,
+        backgroundImage: style.backgroundImage
+      };
     },
     { timeout: 5_000 }
   );
-  const paragraphStyle = await preview.locator("p").first().evaluate((element) => {
-    const style = getComputedStyle(element);
-    return {
-      color: style.color,
-      fontWeight: style.fontWeight,
-      paddingLeft: style.paddingLeft,
-      position: style.position,
-      backgroundImage: style.backgroundImage
-    };
-  });
+  const paragraphStyle = await paragraphStyleHandle.jsonValue();
   assert.equal(paragraphStyle.color, "rgb(233, 94, 63)");
   assert.equal(paragraphStyle.fontWeight, "700");
   assert.equal(paragraphStyle.paddingLeft, "18px");
@@ -279,11 +280,12 @@ test("maps ChatGPT data components to the original card layout", async () => {
       listMarkerColor: getComputedStyle(listItem, "::marker").color,
       quoteColor: getComputedStyle(quote).color,
       quoteBorderLeft: getComputedStyle(quote).borderLeft,
-      tableBorder: getComputedStyle(table).border,
+      tableBorderWidth: getComputedStyle(table).borderTopWidth,
       tableRadius: getComputedStyle(table).borderRadius,
       headerBackground: getComputedStyle(headerCell).backgroundColor,
       bodyCellBackground: getComputedStyle(bodyCell).backgroundColor,
-      cellRightBorder: getComputedStyle(bodyCell).borderRight,
+      cellRightBorderWidth: getComputedStyle(bodyCell).borderRightWidth,
+      headerCellBottomBorder: getComputedStyle(headerCell).borderBottom,
       loadingNodes: document.querySelectorAll("#previewContent [data-d-image-loading], #previewContent .TDEhyb5K").length
     };
   });
@@ -304,13 +306,145 @@ test("maps ChatGPT data components to the original card layout", async () => {
     listMarkerColor: "rgb(180, 180, 180)",
     quoteColor: "rgb(180, 180, 180)",
     quoteBorderLeft: "2px solid rgb(90, 90, 90)",
-    tableBorder: "1px solid rgb(38, 38, 38)",
-    tableRadius: "12px",
-    headerBackground: "rgb(20, 20, 20)",
+    tableBorderWidth: "0px",
+    tableRadius: "0px",
+    headerBackground: "rgba(0, 0, 0, 0)",
     bodyCellBackground: "rgba(0, 0, 0, 0)",
-    cellRightBorder: "1px solid rgb(13, 13, 13)",
+    cellRightBorderWidth: "0px",
+    headerCellBottomBorder: "1px solid rgb(38, 38, 38)",
     loadingNodes: 0
   });
+  await context.close();
+});
+
+test("maps ChatGPT grids, checkboxes, and custom timeline markers", async () => {
+  const fixture = `
+    <div data-markdown-text-style="assistant-message">
+      <div data-d-response="" data-d-direction="col">
+        <div data-d-component="box" data-d-direction="col" data-d-has-border
+          style="border: 1px solid var(--color-border); border-radius: var(--dil-radius-lg); padding-block: calc(var(--spacing, 0.25rem) * 3); padding-inline: calc(var(--spacing, 0.25rem) * 3); gap: calc(var(--spacing, 0.25rem) * 3);">
+          <div data-d-component="box" data-d-direction="col" style="gap: calc(var(--spacing, 0.25rem) * 1);">
+            <div data-d-component="badge" data-color="success" data-size="sm" data-pill="" data-variant="soft">推荐方案</div>
+            <h1 data-d-component="title" data-d-size="2xl"><strong>滇川 · 冬日旅拍纪录</strong></h1>
+          </div>
+          <div data-d-component="grid" style="gap: calc(var(--spacing, 0.25rem) * 3); grid-template-columns: repeat(2, minmax(0px, 1fr));">
+            <div data-d-component="grid-item" data-d-direction="col" style="--grid-item-column: auto; --grid-item-row: auto;">
+              <h1 data-d-component="title" data-d-size="2xl" data-d-tabular-nums="true"><strong>4</strong></h1>
+              <p data-d-component="text"><strong>正片集数</strong></p>
+              <p data-d-component="text" data-d-size="xs" style="color: var(--color-text-secondary);">每集约 12—20 分钟</p>
+            </div>
+            <div data-d-component="grid-item" data-d-direction="col" style="--grid-item-column: auto; --grid-item-row: auto;">
+              <h1 data-d-component="title" data-d-size="2xl" data-d-tabular-nums="true"><strong>1</strong></h1>
+              <p data-d-component="text"><strong>预告片</strong></p>
+              <p data-d-component="text" data-d-size="xs" style="color: var(--color-text-secondary);">约 60—90 秒</p>
+            </div>
+          </div>
+        </div>
+        <ol data-d-component="list" data-d-connector="solid" data-d-marker="number" data-d-marker-layout="custom"
+          style="--d-list-row-gap: calc(var(--spacing, 0.25rem) * 3); gap: calc(var(--spacing, 0.25rem) * 3);">
+          <li data-d-component="list-item" data-d-connector="solid" data-d-marker="number" data-d-marker-layout="custom">
+            <span aria-hidden="true" data-d-marker="number"></span>
+            <div><div data-d-component="label"><p data-d-component="text">第一阶段</p></div></div>
+          </li>
+          <li data-d-component="list-item" data-d-connector="solid" data-d-marker="number" data-d-marker-layout="custom">
+            <span aria-hidden="true" data-d-marker="number"></span>
+            <div><div data-d-component="label"><p data-d-component="text">第二阶段</p></div></div>
+          </li>
+        </ol>
+        <ul data-d-component="list" data-d-marker="none" data-d-marker-layout="custom" style="gap: 0px;">
+          <li data-d-component="list-item" data-d-marker-layout="custom">
+            <div data-has-label="" data-orientation="left" class="check-row">
+              <button type="button" role="checkbox" aria-checked="false" data-state="unchecked" data-d-component="checkbox"></button>
+              <label><span data-d-component="label">行李箱、相机、镜头。</span></label>
+            </div>
+          </li>
+        </ul>
+        <button type="button" data-color="secondary" data-variant="outline" data-pill="" data-size="lg" data-block="" data-d-component="button">重置拍摄清单</button>
+      </div>
+    </div>`;
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const page = await context.newPage();
+  await page.goto(baseUrl, { waitUntil: "networkidle" });
+  await page.locator('#contentModeSwitch [data-content-mode="html"]').click();
+  await page.locator("#editor").fill(fixture);
+  await page.locator("#previewContent .chatgpt-html").waitFor({ timeout: 5_000 });
+
+  const result = await page.evaluate(() => {
+    const card = document.querySelector('#previewContent [data-d-component="box"][data-d-has-border]');
+    const badge = document.querySelector('#previewContent [data-d-component="badge"]');
+    const grid = document.querySelector('#previewContent [data-d-component="grid"]');
+    const items = [...grid.children];
+    const checkbox = document.querySelector('#previewContent [data-d-component="checkbox"]');
+    const label = document.querySelector("#previewContent label");
+    const customMarker = document.querySelector('#previewContent span[data-d-marker]');
+    const staticButton = document.querySelector('#previewContent [data-d-component="button"]');
+    const itemRects = items.map((item) => {
+      const rect = item.getBoundingClientRect();
+      return { x: Math.round(rect.x), y: Math.round(rect.y) };
+    });
+    const gridStyle = getComputedStyle(grid);
+    const markerStyle = getComputedStyle(customMarker);
+    return {
+      badgeWidth: Math.round(badge.getBoundingClientRect().width),
+      cardWidth: Math.round(card.getBoundingClientRect().width),
+      gridDisplay: gridStyle.display,
+      gridColumns: gridStyle.gridTemplateColumns.split(" ").length,
+      sameGridRow: itemRects[0].y === itemRects[1].y && itemRects[0].x < itemRects[1].x,
+      checkboxTag: checkbox.tagName,
+      checkboxState: checkbox.getAttribute("data-state"),
+      checkboxSize: [
+        Math.round(checkbox.getBoundingClientRect().width),
+        Math.round(checkbox.getBoundingClientRect().height)
+      ],
+      labelDisplay: getComputedStyle(label).display,
+      labelText: label.textContent.trim(),
+      markerDisplay: markerStyle.display,
+      markerSize: [
+        Math.round(customMarker.getBoundingClientRect().width),
+        Math.round(customMarker.getBoundingClientRect().height)
+      ],
+      staticButtonTag: staticButton.tagName,
+      staticButtonText: staticButton.textContent.trim(),
+      staticButtonDisplay: getComputedStyle(staticButton).display
+    };
+  });
+
+  assert.ok(result.badgeWidth < 100);
+  assert.ok(result.badgeWidth < result.cardWidth / 2);
+  assert.equal(result.gridDisplay, "grid");
+  assert.equal(result.gridColumns, 2);
+  assert.equal(result.sameGridRow, true);
+  assert.equal(result.checkboxTag, "SPAN");
+  assert.equal(result.checkboxState, "unchecked");
+  assert.deepEqual(result.checkboxSize, [18, 18]);
+  assert.equal(result.labelDisplay, "block");
+  assert.equal(result.labelText, "行李箱、相机、镜头。");
+  assert.equal(result.markerDisplay, "grid");
+  assert.deepEqual(result.markerSize, [24, 24]);
+  assert.equal(result.staticButtonTag, "SPAN");
+  assert.equal(result.staticButtonText, "重置拍摄清单");
+  assert.equal(result.staticButtonDisplay, "flex");
+
+  const exportResponse = await fetch(new URL("/api/export", baseUrl), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      contentType: "html",
+      html: fixture,
+      htmlStyleMode: "preserve",
+      title: "chatgpt-grid-test",
+      theme: "dark",
+      fontSize: 16,
+      lineHeight: 1.75,
+      paragraphGap: 22,
+      mode: "device",
+      format: "png",
+      renderWidth: 440
+    })
+  });
+  assert.equal(exportResponse.status, 200);
+  const exported = await sharp(Buffer.from(await exportResponse.arrayBuffer())).metadata();
+  assert.equal(exported.width, 1200);
   await context.close();
 });
 

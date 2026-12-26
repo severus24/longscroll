@@ -84,6 +84,7 @@ const safeInlineStyleProperties = new Set([
   "--dil-radius-md",
   "--dil-radius-lg",
   "--dil-radius-xl",
+  "--dil-radius-2xl",
   "--dil-image-loading-light-bg",
   "--w-box-gutter-block-end",
   "--w-box-gutter-block-start",
@@ -96,6 +97,11 @@ const safeInlineStyleProperties = new Set([
   "--loading-block-duration",
   "--d-list-row-gap",
   "--gray-400",
+  "--white",
+  "--color-text-prose",
+  "--w-box-flex-in-row",
+  "--grid-item-column",
+  "--grid-item-row",
   "--shiki-light",
   "--shiki-dark",
   "--shiki-light-bg",
@@ -128,6 +134,10 @@ const safeInlineStyleProperties = new Set([
   "border-style",
   "border-width",
   "border-radius",
+  "border-start-start-radius",
+  "border-start-end-radius",
+  "border-end-start-radius",
+  "border-end-end-radius",
   "border-left",
   "border-top",
   "border-right",
@@ -165,6 +175,17 @@ const safeInlineStyleProperties = new Set([
   "table-layout",
   "border-collapse",
   "border-spacing",
+  "grid-template-columns",
+  "grid-template-rows",
+  "grid-auto-flow",
+  "grid-auto-columns",
+  "grid-auto-rows",
+  "grid-column",
+  "grid-row",
+  "justify-items",
+  "align-items",
+  "font-variant-numeric",
+  "-webkit-line-clamp",
   "list-style",
   "list-style-type"
 ]);
@@ -326,14 +347,51 @@ function sanitizeHtmlSource(value, preserveStyles = false) {
   if (!fragment.trim()) return "";
   const parsed = new DOMParser().parseFromString(fragment, "text/html");
   if (preserveStyles && isChatGptHtmlSource(fragment)) {
+    parsed.body.querySelectorAll("button").forEach((button) => {
+      const component = button.getAttribute("data-d-component");
+      if (component === "checkbox") {
+        const checkbox = document.createElement("span");
+        checkbox.className = "chatgpt-checkbox";
+        checkbox.setAttribute("data-d-component", "checkbox");
+        checkbox.setAttribute(
+          "data-state",
+          button.getAttribute("aria-checked") === "true" ||
+            button.getAttribute("data-state") === "checked"
+            ? "checked"
+            : "unchecked"
+        );
+        button.replaceWith(checkbox);
+        return;
+      }
+      if (component === "button") {
+        const staticButton = document.createElement("span");
+        staticButton.className = "chatgpt-button";
+        staticButton.setAttribute("data-d-component", "button");
+        ["data-color", "data-variant", "data-size", "data-pill", "data-block"].forEach(
+          (attribute) => {
+            if (button.hasAttribute(attribute)) {
+              staticButton.setAttribute(
+                attribute,
+                button.getAttribute(attribute) || ""
+              );
+            }
+          }
+        );
+        while (button.firstChild) staticButton.appendChild(button.firstChild);
+        button.replaceWith(staticButton);
+        return;
+      }
+      button.remove();
+    });
+    parsed.body.querySelectorAll("[aria-hidden='true']").forEach((element) => {
+      if (!element.hasAttribute("data-d-marker")) element.remove();
+    });
     parsed.body
       .querySelectorAll(
         [
-          "button",
           "[data-d-component='pressable']",
           "[data-d-component='popover-trigger']",
           "[data-d-image-loading]",
-          "[aria-hidden='true']",
           "[hidden]",
           ".katex-html",
           ".qQKacKL6",
