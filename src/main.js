@@ -54,6 +54,7 @@ md.use(taskLists, { enabled: false, label: true });
 
 const STORAGE_KEY = "longshot-workspace-v1";
 const SAMPLE_VERSION = 2;
+const CHATGPT_STYLE_VERSION = 2;
 const DEFAULT_EDITOR_WIDTH = 600;
 const MIN_EDITOR_WIDTH = 420;
 const MIN_PREVIEW_WIDTH = 360;
@@ -206,13 +207,23 @@ const shouldUseSample =
     saved.markdown.startsWith("# 爱情博物馆：三十年后的我们") &&
     saved.markdown.includes("| 目的地 | 爱情博物馆 |")
   );
+const savedChatGptHtml =
+  typeof saved.html === "string" && isChatGptHtmlSource(saved.html);
 const state = {
   markdown: shouldUseSample ? sample : saved.markdown,
   html: typeof saved.html === "string" ? saved.html : "",
   sampleVersion: SAMPLE_VERSION,
   workspace: workspaces.has(saved.workspace) ? saved.workspace : "writer",
   contentMode: contentModes.has(saved.contentMode) ? saved.contentMode : "markdown",
-  htmlStyleMode: htmlStyleModes.has(saved.htmlStyleMode) ? saved.htmlStyleMode : "preserve",
+  htmlStyleMode:
+    savedChatGptHtml &&
+    saved.htmlStyleMode === "theme" &&
+    saved.chatgptStyleVersion !== CHATGPT_STYLE_VERSION
+      ? "preserve"
+      : htmlStyleModes.has(saved.htmlStyleMode)
+        ? saved.htmlStyleMode
+        : "preserve",
+  chatgptStyleVersion: CHATGPT_STYLE_VERSION,
   theme: themes.has(saved.theme) ? saved.theme : "dark",
   mode: modes.has(saved.mode) ? saved.mode : "device",
   format: formats.has(saved.format) ? saved.format : "png",
@@ -950,6 +961,7 @@ function persistState() {
       workspace: state.workspace,
       contentMode: state.contentMode,
       htmlStyleMode: state.htmlStyleMode,
+      chatgptStyleVersion: state.chatgptStyleVersion,
       theme: state.theme,
       mode: state.mode,
       format: state.format,

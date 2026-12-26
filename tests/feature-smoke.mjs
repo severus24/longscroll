@@ -488,6 +488,37 @@ test("auto-detects pasted ChatGPT HTML and enables original-style mode", async (
   await context.close();
 });
 
+test("migrates legacy saved ChatGPT HTML to original-style mode", async () => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "longshot-workspace-v1",
+      JSON.stringify({
+        markdown: "",
+        html: `<div data-markdown-text-style="assistant-message"><div data-d-response="" data-d-direction="col"><h2 data-d-component="title" data-d-size="lg">旧状态迁移</h2></div></div>`,
+        contentMode: "html",
+        htmlStyleMode: "theme",
+        workspace: "writer",
+        theme: "dark",
+        mode: "device",
+        format: "png",
+        fontSize: 16,
+        lineHeight: 1.75,
+        paragraphGap: 22
+      })
+    );
+  });
+  await page.goto(baseUrl, { waitUntil: "networkidle" });
+  await page.locator("#previewContent .chatgpt-html").waitFor({ timeout: 5_000 });
+  assert.equal(
+    await page.locator("#htmlStyleSwitch button.active").getAttribute("data-html-style"),
+    "preserve"
+  );
+  assert.equal(await page.locator("#sourceModeLabel").textContent(), "CHATGPT HTML");
+  await context.close();
+});
+
 test("preserves ChatGPT code blocks, Shiki colors, and KaTeX MathML", async () => {
   const fixture = `
     <div data-markdown-text-style="assistant-message">
