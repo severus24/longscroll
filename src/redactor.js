@@ -6,6 +6,7 @@ const OCR_TILE_OVERLAP = 140;
 
 let browserOcrWorkerPromise = null;
 let browserOcrProgressHandler = null;
+let paddleOcrPromise = null;
 
 function browserOcrStatusText(message) {
   const status = String(message?.status || "").toLowerCase();
@@ -36,6 +37,144 @@ async function getBrowserOcrWorker() {
       });
   }
   return browserOcrWorkerPromise;
+}
+
+async function getPaddleOcr() {
+  if (!paddleOcrPromise) {
+    paddleOcrPromise = import("@paddleocr/paddleocr-js")
+      .then(({ PaddleOCR }) =>
+        PaddleOCR.create({
+          lang: "ch",
+          ocrVersion: "PP-OCRv5",
+          ortOptions: {
+            backend: "wasm",
+            wasmPaths:
+              "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/",
+            numThreads: 1,
+            simd: true
+          }
+        })
+      )
+      .catch((error) => {
+        paddleOcrPromise = null;
+        throw error;
+      });
+  }
+  return paddleOcrPromise;
+}
+
+function visualTextWeight(value) {
+  let weight = 0;
+  for (const character of String(value || "")) {
+    if (/\s/.test(character)) {
+      weight += 0.35;
+    } else if (character.codePointAt(0) <= 0xff) {
+      weight += 0.58;
+    } else {
+      weight += 1;
+    }
+  }
+  return weight;
+}
+
+export function segmentLineTokens(text, box, lineId, tile) {
+  const lineText = String(text || "").trim();
+  const boxWidth = box.x1 - box.x0;
+  const boxHeight = box.y1 - box.y0;
+  if (
+    !lineText ||
+    boxWidth <= 0 ||
+    boxHeight <= 0 ||
+    !tile.width ||
+    !tile.height
+  ) {
+    return [];
+  }
+
+  const pieces = [];
+  if (typeof Intl !== "undefined" && Intl.Segmenter) {
+    const segmenter = new Intl.Segmenter("zh-CN", { granularity: "word" });
+    pieces.push(...segmenter.segment(lineText));
+  } else {
+    pieces.push(
+      ...lineText.split(/(\s+)/).filter(Boolean).map((segment) => ({
+        segment,
+        isWordLike: !/^\s+$/.test(segment)
+      }))
+    );
+  }
+
+  const tokens = [];
+  let cursor = 0;
+  let active = null;
+  const flush = () => {
+    if (active) {
+      tokens.push(active);
+      active = null;
+    }
+  };
+
+  for (const piece of pieces) {
+    const segment = String(piece.segment || "");
+    const weight = visualTextWeight(segment);
+    if (!segment) continue;
+    if (/^\s+$/.test(segment)) {
+      flush();
+      cursor += weight;
+      continue;
+    }
+    if (piece.isWordLike) {
+      flush();
+      active = {
+        text: segment,
+        start: cursor,
+        end: cursor + weight
+      };
+    } else if (active) {
+      active.text += segment;
+      active.end = cursor + weight;
+    } else {
+      active = {
+        text: segment,
+        start: cursor,
+        end: cursor + weight
+      };
+    }
+    cursor += weight;
+  }
+  flush();
+
+  const totalWeight = Math.max(cursor, 0.001);
+  return tokens.map((token) => ({
+    text: token.text,
+    x: (box.x0 + (token.start / totalWeight) * boxWidth) / tile.width,
+    y: box.y0 / tile.height,
+    width: Math.max(
+      0.001,
+      ((token.end - token.start) / totalWeight) * boxWidth / tile.width
+    ),
+    height: boxHeight / tile.height,
+    line: lineId,
+    lineText
+  }));
+}
+
+function polygonBoundingBox(poly) {
+  if (!Array.isArray(poly) || !poly.length) return null;
+  const xs = [];
+  const ys = [];
+  for (const point of poly) {
+    if (!Array.isArray(point) || point.length < 2) continue;
+    xs.push(Number(point[0]));
+    ys.push(Number(point[1]));
+  }
+  if (!xs.length || !ys.length) return null;
+  const x0 = Math.min(...xs);
+  const y0 = Math.min(...ys);
+  const x1 = Math.max(...xs);
+  const y1 = Math.max(...ys);
+  if (![x0, y0, x1, y1].every(Number.isFinite)) return null;
+  return { x0, y0, x1, y1 };
 }
 
 function clamp(value, min, max) {
@@ -545,29 +684,14 @@ export function initRedactor({
       for (const paragraph of block.paragraphs || []) {
         for (const line of paragraph.lines || []) {
           const lineText = String(line.text || "").trim();
-          for (const word of line.words || []) {
-            const text = String(word.text || "").trim();
-            const box = word.bbox;
-            if (
-              !text ||
-              !box ||
-              box.x1 <= box.x0 ||
-              box.y1 <= box.y0 ||
-              !tile.width ||
-              !tile.height
-            ) {
-              continue;
-            }
-            tokens.push({
-              text,
-              x: box.x0 / tile.width,
-              y: box.y0 / tile.height,
-              width: (box.x1 - box.x0) / tile.width,
-              height: (box.y1 - box.y0) / tile.height,
-              line: `browser:${lineIndex}`,
-              lineText: lineText || text
-            });
-          }
+          tokens.push(
+            ...segmentLineTokens(
+              lineText,
+              line.bbox,
+              `tesseract:${lineIndex}`,
+              tile
+            )
+          );
           lineIndex += 1;
         }
       }
@@ -575,7 +699,64 @@ export function initRedactor({
     return tokens;
   }
 
-  async function recognizeInBrowser(tiles, requestId) {
+  function paddleTokensFromResult(result, tile) {
+    const tokens = [];
+    (result?.items || []).forEach((item, lineIndex) => {
+      const box = polygonBoundingBox(item.poly);
+      if (!box) return;
+      tokens.push(
+        ...segmentLineTokens(
+          item.text,
+          box,
+          `paddle:${lineIndex}`,
+          tile
+        )
+      );
+    });
+    return tokens;
+  }
+
+  async function recognizeWithPaddle(tiles, requestId) {
+    const collected = [];
+    let activeTileIndex = 0;
+    setOcrStatus("loading", "正在加载 PaddleOCR 模型");
+    const ocr = await getPaddleOcr();
+
+    for (let index = 0; index < tiles.length; index += 1) {
+      if (requestId !== state.ocrRequest) return null;
+      activeTileIndex = index;
+      const tile = tiles[index];
+      setOcrStatus(
+        "loading",
+        tiles.length > 1
+          ? `PaddleOCR 正在识别 ${index + 1} / ${tiles.length}`
+          : "PaddleOCR 正在识别"
+      );
+      const blob = await (await fetch(tile.dataUrl)).blob();
+      const [result] = await ocr.predict(blob, {
+        onProgress(event) {
+          if (requestId !== state.ocrRequest) return;
+          if (event?.type === "det" && event.stage === "infer") {
+            setOcrStatus(
+              "loading",
+              tiles.length > 1
+                ? `PaddleOCR 定位文字 · ${activeTileIndex + 1}/${tiles.length}`
+                : "PaddleOCR 正在定位文字"
+            );
+          }
+        }
+      });
+      if (requestId !== state.ocrRequest) return null;
+      appendTileTokens(
+        collected,
+        paddleTokensFromResult(result, tile),
+        tile
+      );
+    }
+    return collected;
+  }
+
+  async function recognizeWithTesseract(tiles, requestId) {
     const collected = [];
     let activeTileIndex = 0;
     browserOcrProgressHandler = (message) => {
@@ -617,6 +798,16 @@ export function initRedactor({
       return collected;
     } finally {
       browserOcrProgressHandler = null;
+    }
+  }
+
+  async function recognizeInBrowser(tiles, requestId) {
+    try {
+      return await recognizeWithPaddle(tiles, requestId);
+    } catch {
+      if (requestId !== state.ocrRequest) return null;
+      setOcrStatus("loading", "PaddleOCR 不可用，正在切换备用 OCR");
+      return await recognizeWithTesseract(tiles, requestId);
     }
   }
 

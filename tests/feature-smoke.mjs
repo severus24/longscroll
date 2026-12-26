@@ -7,6 +7,7 @@ import test, { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import sharp from "sharp";
+import { segmentLineTokens } from "../src/redactor.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
@@ -812,3 +813,23 @@ test(
     await context.close();
   }
 );
+
+test("segments OCR lines into non-overlapping Chinese word boxes", () => {
+  const tokens = segmentLineTokens(
+    "订单号：A680-2291",
+    { x0: 65, y0: 61, x1: 741, y1: 147 },
+    "paddle:0",
+    { width: 1200, height: 520 }
+  );
+
+  assert.equal(tokens.map((token) => token.text).join(""), "订单号：A680-2291");
+  assert.ok(tokens.length >= 3);
+  for (let index = 1; index < tokens.length; index += 1) {
+    const previous = tokens[index - 1];
+    const current = tokens[index];
+    assert.ok(
+      previous.x + previous.width <= current.x + 0.000001,
+      `tokens overlap: ${previous.text} and ${current.text}`
+    );
+  }
+});

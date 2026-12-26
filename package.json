@@ -19,6 +19,7 @@
     "start": "node server/index.js"
   },
   "dependencies": {
+    "@paddleocr/paddleocr-js": "^0.4.2",
     "dompurify": "^3.5.1",
     "express": "^4.21.2",
     "html-to-image": "^1.11.13",

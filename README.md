@@ -34,7 +34,8 @@
 #### 图片脱敏
 
 - 上传、粘贴或拖入 PNG / JPEG / WebP 图片
-- 本地版优先使用 macOS Vision OCR；服务不可用时自动回退到浏览器 Tesseract OCR
+- 本地版优先使用 macOS Vision OCR；服务不可用时自动回退到浏览器 PaddleOCR PP-OCRv5
+- PaddleOCR 不可用时再回退到 Tesseract.js；浏览器识别使用行框 + 中文分词生成不重叠词块
 - 支持中文、英文 OCR
 - 长截图自动切片识别，并合并重叠区域的重复词块
 - 「点选」模式把识别文字炸成可点击词块，也支持「整行」涂黑
@@ -56,7 +57,7 @@
 npx playwright install chromium
 ```
 
-非 macOS 环境无法使用 Vision，但会自动使用浏览器 OCR；浏览器 OCR 不可用时仍可使用手动框选和脱敏导出。
+非 macOS 环境无法使用 Vision，但会自动使用浏览器 PaddleOCR/Tesseract；浏览器 OCR 不可用时仍可使用手动框选和脱敏导出。
 
 ### 本地启动
 
@@ -89,7 +90,7 @@ npm run dev
 npm run test:features
 ```
 
-当前测试覆盖 10 个场景，包括：
+当前测试覆盖 11 个场景，包括：
 
 - GPT HTML 文件导入和危险标签清理
 - ChatGPT 卡片、网格、checkbox、时间线和组件间距
@@ -97,6 +98,7 @@ npm run test:features
 - 旧 ChatGPT HTML 状态的自动迁移
 - GPT HTML 与 Markdown 输出宽度一致
 - 图片脱敏、长截图 OCR 切片和整行涂黑
+- 浏览器 OCR 行框中文分词和不重叠词块坐标
 
 ### 生产构建
 
@@ -123,11 +125,11 @@ GitHub Pages 运行的是纯静态版本，与本地版的差异如下：
 | ChatGPT DOM 原样式 | 支持 | 支持 |
 | 浏览器端长图导出 | 作为回退方案 | 默认方案 |
 | Playwright 服务端导出 | 支持 | 不支持 |
-| OCR | macOS Vision，失败时自动回退浏览器 OCR | 浏览器 Tesseract OCR |
+| OCR | macOS Vision，失败时回退 PaddleOCR v5，再回退 Tesseract | PaddleOCR PP-OCRv5，Tesseract 备用 |
 | 手动框选图片脱敏 | 支持 | 支持 |
 | 脱敏图片导出 | 服务端 Sharp / 浏览器 Canvas | 浏览器 Canvas |
 
-线上版本会在浏览器内完成 OCR 和脱敏，不上传图片。首次使用浏览器 OCR 时需要从 CDN 下载识别模型和运行文件，之后会由浏览器缓存。
+线上版本会在浏览器内完成 OCR 和脱敏，不上传图片。首次使用浏览器 OCR 时需要从 CDN 下载 PaddleOCR/Tesseract 模型与运行文件，之后会由浏览器缓存。
 
 ### 项目结构
 
@@ -190,7 +192,8 @@ Use the workspace switch in the top bar to move between **Long Image** and **Ima
 #### Image Redaction
 
 - Upload, paste, or drag PNG / JPEG / WebP images
-- macOS Vision OCR on the local server, with automatic browser Tesseract OCR fallback
+- macOS Vision OCR on the local server, with browser PaddleOCR PP-OCRv5 fallback and Tesseract as the final fallback
+- Browser OCR uses detected line boxes plus Chinese word segmentation to create non-overlapping word masks
 - Chinese and English OCR
 - Automatic OCR tiling for long screenshots with overlap de-duplication
 - Click recognized words or an entire line to create black masks
@@ -241,7 +244,7 @@ npm run dev
 npm run test:features
 ```
 
-The smoke suite covers 10 scenarios, including GPT HTML import and sanitization, ChatGPT cards/grids/checklists/timelines, component spacing, code and math rendering, saved-state migration, output-width parity, OCR tiling, and whole-line redaction.
+The smoke suite covers 11 scenarios, including GPT HTML import and sanitization, ChatGPT cards/grids/checklists/timelines, component spacing, code and math rendering, saved-state migration, output-width parity, OCR tiling, non-overlapping word segmentation, and whole-line redaction.
 
 ### Production Build
 
@@ -260,7 +263,7 @@ npm run deploy
 
 This builds with `VITE_BASE_PATH=/longscroll/` and publishes the static site to the `gh-pages` branch.
 
-The hosted static version supports Markdown and GPT HTML rendering, ChatGPT component styles, browser export, browser OCR, and manual redaction. It cannot run the local Express, Playwright, Sharp, or Swift/Vision services. Browser OCR fetches its worker and language models from a CDN on first use; images are not uploaded.
+The hosted static version supports Markdown and GPT HTML rendering, ChatGPT component styles, browser export, browser OCR, and manual redaction. It cannot run the local Express, Playwright, Sharp, or Swift/Vision services. Browser OCR prefers PaddleOCR PP-OCRv5, falls back to Tesseract.js, and fetches model/runtime assets from a CDN on first use; images are not uploaded.
 
 ### Project Layout
 
@@ -300,4 +303,6 @@ longscroll/
 - Sharp
 - html-to-image
 - macOS Vision / Swift OCR
-- Tesseract.js browser OCR
+- PaddleOCR PP-OCRv5 browser OCR
+- ONNX Runtime Web
+- Tesseract.js browser fallback
